@@ -1,0 +1,31 @@
+{
+  "_README": "TEMPLATE ONLY. Do NOT commit a real google-services.json. Download the real file from Firebase console > Project settings (project: apkat-app) > Your apps > Android app with package com.apkat.app > google-services.json, and save it as app/google-services.json. It is git-ignored. If no Android app is registered yet, click 'Add app' > Android, enter package name com.apkat.app, add your SHA-1/SHA-256 (debug and release) and download the file.",
+  "project_info": {
+    "project_number": "<PROJECT_NUMBER>",
+    "firebase_url": "https://apkat-app-default-rtdb.firebaseio.com",
+    "project_id": "apkat-app",
+    "storage_bucket": "<STORAGE_BUCKET>"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "<MOBILE_SDK_APP_ID>",
+        "android_client_info": {
+          "package_name": "com.apkat.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "<ANDROID_API_KEY>"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

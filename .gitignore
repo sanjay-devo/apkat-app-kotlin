@@ -1,0 +1,24 @@
+# Build output
+build/
+/app/build/
+.gradle/
+.kotlin/
+captures/
+*.apk
+*.aab
+output-metadata.json
+
+# Local machine config
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Secrets: never commit these
+google-services.json
+app/google-services.json
+*.keystore
+*.jks
+keystore.properties
+service-account*.json
+.env

@@ -1,0 +1,95 @@
+package com.apkat.app
+
+import android.app.Application
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import com.apkat.app.data.firebase.ConnectionManager
+import com.apkat.app.data.firebase.PresenceManager
+import com.apkat.app.data.repository.AppConfigRepository
+import com.apkat.app.data.repository.AuthRepository
+import com.apkat.app.data.repository.CommandRepository
+import com.apkat.app.data.repository.HistoryRepository
+import com.apkat.app.data.repository.LocalStore
+import com.apkat.app.data.repository.PermissionReportRepository
+import com.apkat.app.data.repository.RegistryRepository
+import com.apkat.app.data.repository.TelemetryRepository
+import com.apkat.app.data.repository.UserRepository
+import com.apkat.app.domain.models.FeatureState
+import com.apkat.app.domain.usecases.AccountUseCases
+import com.apkat.app.domain.usecases.DataSharingManager
+import com.apkat.app.domain.usecases.FeatureController
+import com.apkat.app.domain.usecases.PermissionHandlers
+import com.apkat.app.domain.usecases.ReportPermissionStatusesUseCase
+import com.apkat.app.domain.usecases.SessionCoordinator
+import com.apkat.app.domain.usecases.SyncNowUseCase
+import com.apkat.app.services.system.OverlayController
+import com.apkat.app.utils.DeviceInfoProvider
+import com.apkat.app.utils.NetworkMonitor
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+/**
+ * Lightweight manual dependency injection. Firebase-backed objects are created lazily, and only
+ * when the app has a google-services.json configuration.
+ */
+class AppContainer(private val app: Application, val firebaseConfigured: Boolean) {
+
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val localStore by lazy { LocalStore(app) }
+    val networkMonitor by lazy { NetworkMonitor(app, appScope) }
+    val deviceInfo by lazy { DeviceInfoProvider(app) }
+    val connection by lazy { ConnectionManager() }
+    val presence by lazy { PresenceManager(appScope) }
+
+    val auth by lazy { AuthRepository(FirebaseAuth.getInstance()) }
+    val users by lazy { UserRepository(localStore, deviceInfo) }
+    val registry by lazy { RegistryRepository() }
+    val reports by lazy { PermissionReportRepository() }
+    val telemetry by lazy { TelemetryRepository() }
+    val commands by lazy { CommandRepository() }
+    val history by lazy { HistoryRepository() }
+    val appConfig by lazy { AppConfigRepository() }
+
+    val permissionHandlers by lazy { PermissionHandlers(app, localStore) }
+    val reportStatuses by lazy { ReportPermissionStatusesUseCase(permissionHandlers, reports) }
+    val features by lazy {
+        FeatureController().also { fc ->
+            // Flip the app's own features when the admin flag or the permission changes.
+            fc.addListener { states ->
+                if (states["display_over_apps"] != FeatureState.ACTIVE && OverlayController.isShowing) {
+                    OverlayController.hide(app)
+                }
+            }
+        }
+    }
+    val dataSharing by lazy { DataSharingManager(localStore, telemetry, deviceInfo) }
+
+    val session by lazy {
+        SessionCoordinator(
+            scope = appScope, auth = auth, users = users, registryRepo = registry, reportRepo = reports,
+            commandRepo = commands, reportUseCase = reportStatuses, features = features, sharing = dataSharing,
+            presence = presence, connection = connection, localStore = localStore,
+        )
+    }
+
+    val account by lazy { AccountUseCases(app, auth, users, session, localStore) }
+
+    val syncNow by lazy {
+        SyncNowUseCase(auth, users, registry, reports, reportStatuses, dataSharing, connection, localStore)
+    }
+
+    /** Process-wide foreground/background signal (ProcessLifecycleOwner). */
+    val foregroundObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            connection.onForeground()
+            session.onForeground()
+        }
+
+        override fun onStop(owner: LifecycleOwner) {
+            if (session.uid != null) session.onBackground() else connection.onBackground()
+        }
+    }
+}

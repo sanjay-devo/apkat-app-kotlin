@@ -1,0 +1,140 @@
+package com.apkat.app.domain.models
+
+/**
+ * Data-sharing categories, kept separate from Android permissions. Each one says exactly what
+ * is sent, where, and for how long. Categories marked [uploadable] = false are NEVER uploaded:
+ * the database schema has no field for them and the Security Rules reject unknown fields.
+ */
+enum class DataSharingCategory(
+    val title: String,
+    val purpose: String,
+    val fields: List<String>,
+    val destination: String,
+    val retention: String,
+    val required: Boolean,
+    val uploadable: Boolean,
+    /** Registry permissionIds whose in-app consent governs the on-device feature. */
+    val relatedPermissionIds: List<String> = emptyList(),
+) {
+    PROFILE(
+        title = "Profile",
+        purpose = "Identifies your account to your organisation's admin dashboard.",
+        fields = listOf("Full name", "Email", "Phone"),
+        destination = "Apkat admin dashboard (Firebase Realtime Database, project apkat-app)",
+        retention = "Until you delete your account",
+        required = true,
+        uploadable = true,
+    ),
+    DEVICE_INFO(
+        title = "Device info",
+        purpose = "Lets the admin see which device and app version you use, and whether it is online.",
+        fields = listOf(
+            "App-generated device ID (not IMEI or serial)", "Manufacturer and model",
+            "Android version", "App version", "Online status and last active time",
+            "Notification token", "Permission status and your consent choices",
+        ),
+        destination = "Apkat admin dashboard (Firebase Realtime Database, project apkat-app)",
+        retention = "Until you delete your account; history entries follow the admin's retention period",
+        required = true,
+        uploadable = true,
+    ),
+    BATTERY_STORAGE(
+        title = "Battery and storage",
+        purpose = "Optional health information that helps support your device.",
+        fields = listOf("Battery level (0–100)", "Charging (yes/no)", "Total storage", "Free storage"),
+        destination = "Apkat admin dashboard (Firebase Realtime Database, project apkat-app)",
+        retention = "Overwritten on each sync; erased as soon as you turn sharing off",
+        required = false,
+        uploadable = true,
+    ),
+    NETWORK(
+        title = "Network",
+        purpose = "Optional connection type, to help diagnose sync problems.",
+        fields = listOf("Network type (Wi-Fi, cellular, ethernet, VPN, none)", "Connected (yes/no)"),
+        destination = "Apkat admin dashboard (Firebase Realtime Database, project apkat-app)",
+        retention = "Overwritten on each sync; erased as soon as you turn sharing off",
+        required = false,
+        uploadable = true,
+    ),
+    LOCATION(
+        title = "Location",
+        purpose = "Used only on this device, for features you start, after you approve Location.",
+        fields = listOf("Nothing is uploaded"),
+        destination = "Stays on this device",
+        retention = "Not stored by Apkat",
+        required = false,
+        uploadable = false,
+        relatedPermissionIds = listOf("fine_location", "background_location"),
+    ),
+    CONTACTS(
+        title = "Contacts",
+        purpose = "Only contacts you select, used on this device. Your contact list is never uploaded.",
+        fields = listOf("Nothing is uploaded"),
+        destination = "Stays on this device",
+        retention = "Not stored by Apkat",
+        required = false,
+        uploadable = false,
+        relatedPermissionIds = listOf("contacts"),
+    ),
+    FILES(
+        title = "Files",
+        purpose = "Only files you pick, used on this device. Files are never uploaded.",
+        fields = listOf("Nothing is uploaded"),
+        destination = "Stays on this device",
+        retention = "Not stored by Apkat",
+        required = false,
+        uploadable = false,
+        relatedPermissionIds = listOf("all_files_access"),
+    ),
+    APP_USAGE(
+        title = "App usage",
+        purpose = "Usage statistics, only where you allowed Usage access, used on this device.",
+        fields = listOf("Nothing is uploaded"),
+        destination = "Stays on this device",
+        retention = "Not stored by Apkat",
+        required = false,
+        uploadable = false,
+        relatedPermissionIds = listOf("usage_access"),
+    );
+
+    /** Optional categories that map onto the consent-gated telemetry node (contract §6). */
+    val isTelemetry: Boolean get() = this == BATTERY_STORAGE || this == NETWORK
+}
+
+/** The user's local per-category telemetry choices and when they were made. */
+data class SharingPrefs(
+    val batteryStorage: Boolean = false,
+    val network: Boolean = false,
+    val batteryStorageAt: Long? = null,
+    val networkAt: Long? = null,
+) {
+    val anyTelemetry: Boolean get() = batteryStorage || network
+
+    fun isOn(category: DataSharingCategory): Boolean = when (category) {
+        DataSharingCategory.BATTERY_STORAGE -> batteryStorage
+        DataSharingCategory.NETWORK -> network
+        else -> false
+    }
+
+    fun with(category: DataSharingCategory, on: Boolean, at: Long): SharingPrefs = when (category) {
+        DataSharingCategory.BATTERY_STORAGE -> copy(batteryStorage = on, batteryStorageAt = at)
+        DataSharingCategory.NETWORK -> copy(network = on, networkAt = at)
+        else -> this
+    }
+}
+
+/** A short note for a permission card about whether data from it is shared. */
+fun dataSharingNoteFor(permissionId: String): String? = when (permissionId) {
+    "fine_location", "background_location" -> "Location is never uploaded"
+    "contacts" -> "Contact lists are never uploaded"
+    "all_files_access" -> "Files are never uploaded"
+    "usage_access" -> "Usage statistics are never uploaded"
+    "microphone" -> "Recordings are never uploaded"
+    "camera" -> "Photos and video are never uploaded"
+    "sms" -> "Message contents are never collected"
+    "call_logs" -> "Call logs and recordings are never collected"
+    "notifications" -> "Other apps' notifications are never read"
+    "accessibility" -> "Screen content is never read or uploaded"
+    "phone" -> "Only call state is read on the device; nothing is uploaded"
+    else -> null
+}

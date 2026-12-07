@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Apkat</string>
+
+    <string name="device_admin_label">Apkat device admin</string>
+    <string name="device_admin_description">Lets Apkat confirm that you activated device administration. Apkat requests no device policies, and you can deactivate it at any time in Settings or from the app.</string>
+    <string name="device_admin_explanation">Activating Apkat as a device admin only lets the app confirm the activation to your organisation. Apkat requests no device policies (it cannot lock, wipe or change your device). You can deactivate it at any time.</string>
+
+    <string name="accessibility_service_label">Apkat</string>
+    <string name="accessibility_service_description">Apkat\'s accessibility service is available only for accessibility features you turn on. It does not read, record or upload what is on your screen, and you can turn it off at any time.</string>
+
+    <string name="overlay_preview_text">Apkat overlay preview · tap to close</string>
+    <string name="overlay_preview_description">Apkat overlay preview. Double tap to close.</string>
+
+    <!-- Notification channel ids (stable) and names -->
+    <string name="channel_id_permissions" translatable="false">apkat_permissions</string>
+    <string name="channel_id_data_sharing" translatable="false">apkat_data_sharing</string>
+    <string name="channel_id_account" translatable="false">apkat_account</string>
+    <string name="channel_id_sync" translatable="false">apkat_sync</string>
+    <string name="channel_id_app_update" translatable="false">apkat_app_update</string>
+    <string name="channel_permissions">Permission requests</string>
+    <string name="channel_permissions_desc">Requests from your organisation that need your decision.</string>
+    <string name="channel_data_sharing">Data sharing</string>
+    <string name="channel_data_sharing_desc">Changes to what you share and reminders about your choices.</string>
+    <string name="channel_account">Account</string>
+    <string name="channel_account_desc">Sign-in and account notices.</string>
+    <string name="channel_sync">Sync</string>
+    <string name="channel_sync_desc">Problems syncing your status with the server.</string>
+    <string name="channel_app_update">App updates</string>
+    <string name="channel_app_update_desc">When a newer version of Apkat is required.</string>
+</resources>

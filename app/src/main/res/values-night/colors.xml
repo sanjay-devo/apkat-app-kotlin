@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mirrors css_tokens.css [data-theme="dark"]. -->
+    <color name="ink">#FFFFFFFF</color>
+    <color name="ink_2">#FFCDCDCD</color>
+    <color name="ink_3">#FF8F8F8F</color>
+    <color name="canvas">#FF000000</color>
+    <color name="surface">#FF212121</color>
+    <color name="soft">#FF2F2F2F</color>
+    <color name="soft_2">#FF414141</color>
+    <color name="border">#1AFFFFFF</color>
+    <color name="primary">#FFFFFFFF</color>
+    <color name="on_primary">#FF0D0D0D</color>
+</resources>
