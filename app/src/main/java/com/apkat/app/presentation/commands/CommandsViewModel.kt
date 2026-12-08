@@ -3,6 +3,7 @@ package com.apkat.app.presentation.commands
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.apkat.app.AppContainer
+import com.apkat.app.data.firebase.Db
 import com.apkat.app.domain.models.Command
 import com.apkat.app.domain.models.CommandType
 import com.apkat.app.domain.models.ConsentStatus
@@ -13,6 +14,7 @@ import com.apkat.app.domain.usecases.RequestAction
 import com.apkat.app.presentation.permissions.PermissionActions
 import com.apkat.app.presentation.permissions.RequestOutcome
 import com.apkat.app.utils.AppError
+import com.google.firebase.database.ServerValue
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +49,11 @@ sealed interface CommandEvent {
  * can still refuse. The admin learns the outcome from the real deviceStatus.
  */
 class CommandsViewModel(private val c: AppContainer) : ViewModel() {
+    private companion object {
+        const val LOCATION_PERMISSION_ID = "fine_location"
+        const val LOCATION_CONSENT_VERSION = "location-2026-01"
+    }
+
     private val actions = PermissionActions(c)
 
     /** Requests the user postponed with "Later" (until the next app start). */
@@ -111,6 +118,32 @@ class CommandsViewModel(private val c: AppContainer) : ViewModel() {
                         runCatching { actions.setConsent(entry.permissionId, ConsentStatus.GIVEN) }
                     } else {
                         runCatching { actions.setConsent(entry.permissionId, ConsentStatus.DECLINED) }
+                    }
+                }
+                // A fine-location data-sharing request is the user's explicit approval
+                // to send location data to the organisation. Persist that consent in the
+                // location-sharing contract and start the foreground service only when the
+                // admin feature, Android permission and permission consent are all active.
+                if (ui.command.type == CommandType.REQUEST_DATA_SHARING &&
+                    ui.command.permissionId == LOCATION_PERMISSION_ID && approved
+                ) {
+                    val uid = c.session.uid
+                    if (uid != null && c.features.isActive(LOCATION_PERMISSION_ID)) {
+                        Db.user(uid).child("locationSharing").updateChildren(mapOf(
+                            "enabled" to true,
+                            "consentStatus" to "GIVEN",
+                            "consentAt" to ServerValue.TIMESTAMP,
+                            "consentVersion" to LOCATION_CONSENT_VERSION,
+                        )).addOnSuccessListener {
+                            runCatching { c.startLocationSharingService() }
+                                .onFailure { error ->
+                                    _events.trySend(CommandEvent.Message("Location consent was saved, but the location service could not start: ${error.message}"))
+                                }
+                        }.addOnFailureListener { error ->
+                            _events.trySend(CommandEvent.Message("Location request was approved, but consent could not be saved: ${error.message}"))
+                        }
+                    } else {
+                        _events.trySend(CommandEvent.Message("Location sharing was approved. It will start after Fine Location is granted and enabled by your organisation."))
                     }
                 }
                 c.session.requestRecheck()
