@@ -70,7 +70,6 @@ fun MainScaffold(container: AppContainer, deepLinks: MutableStateFlow<DeepLink?>
         val link = pendingLink ?: return@LaunchedEffect
         deepLinks.value = null
         when (link) {
-            is DeepLink.CommandLink -> nav.switchTab(Routes.HOME_GRAPH)
             is DeepLink.Open -> when (link.section) {
                 DeepLink.Section.HOME -> nav.switchTab(Routes.HOME_GRAPH)
                 DeepLink.Section.SETTINGS -> nav.openSettings()
