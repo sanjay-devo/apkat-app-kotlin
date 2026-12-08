@@ -11,6 +11,7 @@ import com.apkat.app.data.firebase.PresenceManager
 import com.apkat.app.data.repository.AppConfigRepository
 import com.apkat.app.data.repository.AuthRepository
 import com.apkat.app.data.repository.HistoryRepository
+import com.apkat.app.data.repository.LocalConsentStore
 import com.apkat.app.data.repository.LocalStore
 import com.apkat.app.data.repository.PermissionReportRepository
 import com.apkat.app.data.repository.RegistryRepository
@@ -49,6 +50,7 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
     }
 
     val localStore by lazy { LocalStore(app) }
+    val localConsents by lazy { LocalConsentStore(app) }
     val networkMonitor by lazy { NetworkMonitor(app, appScope) }
     val deviceInfo by lazy { DeviceInfoProvider(app) }
     val connection by lazy { ConnectionManager() }
@@ -82,13 +84,14 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
             scope = appScope, auth = auth, users = users, registryRepo = registry, reportRepo = reports,
             reportUseCase = reportStatuses, features = features, sharing = dataSharing,
             presence = presence, connection = connection, localStore = localStore,
+            localConsents = localConsents,
         )
     }
 
     val account by lazy { AccountUseCases(app, auth, users, session, localStore) }
 
     val syncNow by lazy {
-        SyncNowUseCase(auth, users, registry, reports, reportStatuses, dataSharing, connection, localStore)
+        SyncNowUseCase(auth, users, registry, reports, reportStatuses, dataSharing, connection, localStore, localConsents)
     }
 
     /** Process-wide foreground/background signal (ProcessLifecycleOwner). */

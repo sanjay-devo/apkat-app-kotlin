@@ -153,10 +153,10 @@ class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
     /** Returns false when the choice could not even be saved locally (an error was already shown). */
     private suspend fun setConsentQuietly(permissionId: String, consent: ConsentStatus): Boolean {
         return try {
+            // The local choice is what the app runs on; a server response is never awaited or
+            // shown. A rejected write is simply written again by the next status reconcile.
             actions.setConsent(permissionId, consent) { error ->
-                if (error != null) {
-                    _messages.trySend("The server did not accept your choice: ${error.userMessage}")
-                }
+                if (error != null) com.apkat.app.utils.SafeLog.e("Consent", "server did not take consent yet", error)
             }
             true
         } catch (e: CancellationException) {

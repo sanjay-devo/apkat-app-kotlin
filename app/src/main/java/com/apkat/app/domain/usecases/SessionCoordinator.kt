@@ -4,6 +4,7 @@ import com.apkat.app.data.firebase.ConnectionManager
 import com.apkat.app.data.firebase.PresenceManager
 import com.apkat.app.data.firebase.ServerClock
 import com.apkat.app.data.repository.AuthRepository
+import com.apkat.app.data.repository.LocalConsentStore
 import com.apkat.app.data.repository.LocalStore
 import com.apkat.app.data.repository.PermissionReportRepository
 import com.apkat.app.data.repository.RegistryRepository
@@ -53,6 +54,7 @@ class SessionCoordinator(
     private val presence: PresenceManager,
     private val connection: ConnectionManager,
     private val localStore: LocalStore,
+    private val localConsents: LocalConsentStore,
 ) {
     private var job: Job? = null
 
@@ -65,6 +67,10 @@ class SessionCoordinator(
     private val _registry = MutableStateFlow<RegistryState>(RegistryState.Loading)
     val registry: StateFlow<RegistryState> = _registry.asStateFlow()
 
+    /** The database's permission states exactly as the listener delivers them. */
+    private val _rawRemote = MutableStateFlow<Map<String, RemotePermissionState>?>(null)
+
+    /** Database states with the device user's local consent laid over them (local wins). */
     private val _remote = MutableStateFlow<Map<String, RemotePermissionState>?>(null)
     val remoteStates: StateFlow<Map<String, RemotePermissionState>?> = _remote.asStateFlow()
 
@@ -88,6 +94,7 @@ class SessionCoordinator(
         job?.cancel()
         this.uid = uid
         reportUseCase.reset()
+        localConsents.load(uid)
         ServerClock.start()
         if (connection.isForeground) presence.start(uid)
         recheckTicks.tryEmit(Unit)
@@ -104,6 +111,11 @@ class SessionCoordinator(
             launch {
                 reportRepo.observe(uid)
                     .catch { e -> onListenerError(e) }
+                    .collect { _rawRemote.value = it }
+            }
+
+            launch {
+                combine(_rawRemote.filterNotNull(), localConsents.consents) { raw, local -> mergeLocal(raw, local) }
                     .collect { _remote.value = it }
             }
 
@@ -119,13 +131,15 @@ class SessionCoordinator(
             // Re-check and report whenever the registry, the remote states, or the app's
             // foreground/request state changes.
             launch {
-                combine(registry, remoteStates.filterNotNull(), recheckTicks) { reg, remote, _ -> reg to remote }
-                    .collectLatest { (reg, remote) ->
+                combine(registry, _rawRemote.filterNotNull(), localConsents.consents, recheckTicks) { reg, raw, local, _ ->
+                    Triple(reg, raw, local)
+                }
+                    .collectLatest { (reg, raw, local) ->
                         if (reg !is RegistryState.Loaded) return@collectLatest
                         try {
-                            val result = reportUseCase(uid, reg.entries, remote)
+                            val result = reportUseCase(uid, reg.entries, raw, local)
                             _checks.value = result.checks
-                            features.update(result.checks, remote)
+                            features.update(result.checks, mergeLocal(raw, local))
                             _reportError.value = null
                             _lastReportAt.value = System.currentTimeMillis()
                         } catch (e: Exception) {
@@ -194,8 +208,23 @@ class SessionCoordinator(
     suspend fun setConsent(permissionId: String, consent: ConsentStatus, onSyncComplete: (AppError?) -> Unit = {}) {
         val id = uid ?: throw AppError.AuthExpired()
         val entry = entry(permissionId) ?: throw AppError.Invalid("This permission is no longer offered.")
-        reportUseCase.reportConsent(id, entry, remoteStates.value?.get(permissionId), consent, onSyncComplete)
+        val raw = _rawRemote.value?.get(permissionId)
+        // The local choice applies at once; the database write is direct and never awaited.
+        localConsents.set(id, permissionId, consent)
+        reportUseCase.reportConsent(id, entry, raw, consent, onSyncComplete)
         requestRecheck()
+    }
+
+    private fun mergeLocal(
+        raw: Map<String, RemotePermissionState>,
+        local: Map<String, ConsentStatus>,
+    ): Map<String, RemotePermissionState> {
+        if (local.isEmpty()) return raw
+        val merged = raw.toMutableMap()
+        for ((id, consent) in local) {
+            merged[id] = (merged[id] ?: RemotePermissionState()).copy(consent = consent)
+        }
+        return merged
     }
 
     /** Waits for the first loaded registry (bounded), for flows that need an entry right away. */
@@ -213,7 +242,9 @@ class SessionCoordinator(
         }
         if (id != null) presence.goOffline(id)
         _registry.value = RegistryState.Loading
+        _rawRemote.value = null
         _remote.value = null
+        localConsents.unload()
         _checks.value = emptyMap()
         _consent.value = null
         _reportError.value = null
@@ -229,6 +260,7 @@ class SessionCoordinator(
             uid = null
         }
         if (id != null) presence.cancelOnDisconnect(id)
+        localConsents.clear(id)
         features.clear()
     }
 }
