@@ -112,9 +112,16 @@ class LocationSharingService : Service() {
         }
         try {
             fused.requestLocationUpdates(request, callback!!, mainLooper)
+                .addOnFailureListener { error ->
+                    Log.e(TAG, "Could not register location updates", error)
+                    stopLocationUpdates()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
         } catch (error: SecurityException) {
             Log.e(TAG, "Location permission was revoked", error)
             stopLocationUpdates()
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
