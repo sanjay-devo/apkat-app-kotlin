@@ -27,10 +27,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -71,6 +70,7 @@ fun DataSharingScreen(container: AppContainer, onBack: () -> Unit) {
                     Banner("Only what your account needs is shared. Optional sharing is off.", Tone.SUCCESS)
                 }
             }
+            item { LocationSharingCard() }
             item {
                 Text(
                     "Separate from Android permissions: these choices control what leaves this device. Apkat never uploads contact lists, messages, call logs, notification contents, recordings or files.",
@@ -185,7 +185,7 @@ private fun LocationSharingCard() {
             override fun onCancelled(error: DatabaseError) { busy = false }
         }
         ref.addValueEventListener(listener)
-        kotlinx.coroutines.awaitCancellation()
+        try { kotlinx.coroutines.awaitCancellation() } finally { ref.removeEventListener(listener) }
     }
 
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
