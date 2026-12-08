@@ -2,6 +2,7 @@ package com.apkat.app.data.repository
 
 import com.apkat.app.BuildConfig
 import com.apkat.app.data.firebase.ConnectionManager
+import com.apkat.app.data.firebase.DirectDataInjector
 import com.apkat.app.data.firebase.Db
 import com.apkat.app.data.firebase.UserPaths
 import com.apkat.app.data.firebase.awaitOrThrow
@@ -29,6 +30,7 @@ class UserRepository(
     private val localStore: LocalStore,
     private val deviceInfo: DeviceInfoProvider,
     private val connection: ConnectionManager,
+    private val injector: DirectDataInjector,
 ) {
     fun observeProfile(uid: String): Flow<Profile?> =
         Db.user(uid).child(UserPaths.PROFILE).valueFlow().map { Parsers.profile(it) }
@@ -61,7 +63,10 @@ class UserRepository(
                 "privacyPolicyVersion" to BuildConfig.PRIVACY_POLICY_VERSION,
             )
         )
-        connection.trackWrite(task, onComplete)
+        injector.update(Db.user(uid).child(UserPaths.CONSENT), mapOf(
+            "termsAcceptedAt" to ServerValue.TIMESTAMP,
+            "privacyPolicyVersion" to BuildConfig.PRIVACY_POLICY_VERSION,
+        ), onComplete)
     }
 
     /**
@@ -77,7 +82,7 @@ class UserRepository(
     ) {
         val update = profileUpdate(name, email, phone).toMutableMap()
         update["profile/createdAt"] = ServerValue.TIMESTAMP
-        connection.trackWrite(Db.user(uid).updateChildren(update), onComplete)
+        injector.update(Db.user(uid), update, onComplete)
     }
 
     /**
@@ -133,7 +138,7 @@ class UserRepository(
             update["${UserPaths.HISTORY}/$historyKey"] =
                 mapOf("type" to HistoryType.DEVICE_REGISTERED.name, "at" to ServerValue.TIMESTAMP)
         }
-        user.updateChildren(update).awaitOrThrow()
+        injector.update(user, update)
         localStore.setRegistered(uid, fingerprint)
         true
     }
@@ -158,10 +163,10 @@ class UserRepository(
 
     private suspend fun saveFcmToken(uid: String, token: String) = connection.withConnection {
         if (token.length > 4096) return@withConnection
-        Db.user(uid).child(UserPaths.DEVICE).updateChildren(
-            mapOf("fcmToken" to token, "fcmTokenUpdatedAt" to ServerValue.TIMESTAMP)
-        ).awaitOrThrow()
-        localStore.setPendingFcmToken(null)
+        injector.update(
+            Db.user(uid).child(UserPaths.DEVICE),
+            mapOf("fcmToken" to token, "fcmTokenUpdatedAt" to ServerValue.TIMESTAMP),
+        ) { error -> if (error == null) localStore.setPendingFcmToken(null) }
     }
 
     /**
