@@ -35,6 +35,7 @@ class LocationSharingService : Service() {
     private var callback: LocationCallback? = null
     private var consentListener: ValueEventListener? = null
     @Volatile private var consentVerified = false
+    @Volatile private var consentExpiresAt = 0L
     private var activeUid: String? = null
 
     override fun onCreate() {
@@ -70,9 +71,24 @@ class LocationSharingService : Service() {
                 val allowed = snapshot.child("enabled").getValue(Boolean::class.java) == true &&
                     snapshot.child("consentStatus").getValue(String::class.java) == "GIVEN" &&
                     expiresAt > System.currentTimeMillis()
+                consentExpiresAt = expiresAt
                 consentVerified = allowed
                 if (!allowed) {
                     // Expired consent is treated exactly like withdrawal; no background refresh.
+                    if (snapshot.child("enabled").getValue(Boolean::class.java) == true &&
+                        snapshot.child("consentStatus").getValue(String::class.java) == "GIVEN" &&
+                        expiresAt > 0L
+                    ) {
+                        sharingRef.updateChildren(mapOf(
+                            "enabled" to false,
+                            "consentStatus" to "WITHDRAWN",
+                            "latitude" to null,
+                            "longitude" to null,
+                            "accuracyMeters" to null,
+                            "provider" to null,
+                            "updatedAt" to ServerValue.TIMESTAMP,
+                        ))
+                    }
                     stopLocationUpdates()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
@@ -99,8 +115,9 @@ class LocationSharingService : Service() {
             .build()
         callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
-                val sharingSnapshot = Db.user(uid).child("locationSharing")
-                if (!consentVerified || FirebaseAuth.getInstance().currentUser?.uid != uid) {
+                if (!consentVerified || consentExpiresAt <= System.currentTimeMillis() ||
+                    FirebaseAuth.getInstance().currentUser?.uid != uid
+                ) {
                     stopLocationUpdates()
                     stopSelf()
                     return
@@ -136,6 +153,7 @@ class LocationSharingService : Service() {
 
     private fun stopLocationUpdates() {
         consentVerified = false
+        consentExpiresAt = 0L
         callback?.let { fused.removeLocationUpdates(it) }
         callback = null
         val uid = activeUid
