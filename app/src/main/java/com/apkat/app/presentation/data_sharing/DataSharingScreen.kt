@@ -12,6 +12,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -22,6 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -29,6 +38,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apkat.app.AppContainer
+import com.apkat.app.data.firebase.Db
+import com.apkat.app.services.location.LocationSharingService
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.ValueEventListener
 import com.apkat.app.domain.models.DataSharingCategory
 import com.apkat.app.presentation.components.AppViewModelFactory
 import com.apkat.app.presentation.components.Banner
@@ -148,5 +163,112 @@ private fun CategoryCard(cat: CategoryUi, busy: Boolean, onToggle: (Boolean) -> 
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+
+@Composable
+private fun LocationSharingCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uid = FirebaseAuth.getInstance().currentUser?.uid
+    var enabled by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var showAgree by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uid) {
+        if (uid == null) return@LaunchedEffect
+        val ref = Db.user(uid).child("locationSharing")
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                enabled = snapshot.child("enabled").getValue(Boolean::class.java) == true
+            }
+            override fun onCancelled(error: DatabaseError) { busy = false }
+        }
+        ref.addValueEventListener(listener)
+        kotlinx.coroutines.awaitCancellation()
+    }
+
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted || uid == null) {
+            busy = false
+            return@rememberLauncherForActivityResult
+        }
+        val ref = Db.user(uid).child("locationSharing")
+        ref.updateChildren(mapOf(
+            "enabled" to true,
+            "consentStatus" to "GIVEN",
+            "consentAt" to com.google.firebase.database.ServerValue.TIMESTAMP,
+            "consentVersion" to "location-2026-01",
+        )).addOnSuccessListener {
+            val intent = Intent(context, LocationSharingService::class.java).setAction(LocationSharingService.ACTION_START)
+            ContextCompat.startForegroundService(context, intent)
+            busy = false
+        }.addOnFailureListener { busy = false }
+    }
+
+    SectionCard {
+        Text("Live location sharing", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "When you agree, Apkat sends your device's latitude, longitude, accuracy and update time to your organisation's admin dashboard approximately every 5 seconds. Sharing continues with a visible notification until you stop it.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        StatusChip(if (enabled) "Sharing active" else "Sharing off", if (enabled) Tone.INFO else Tone.NEUTRAL)
+        Spacer(Modifier.height(8.dp))
+        if (enabled) {
+            SecondaryButton(
+                "Stop sharing and delete latest location",
+                onClick = {
+                    if (uid != null) {
+                        context.stopService(Intent(context, LocationSharingService::class.java))
+                        Db.user(uid).child("locationSharing").updateChildren(mapOf(
+                            "enabled" to false,
+                            "consentStatus" to "WITHDRAWN",
+                            "updatedAt" to com.google.firebase.database.ServerValue.TIMESTAMP,
+                            "latitude" to null,
+                            "longitude" to null,
+                            "accuracyMeters" to null,
+                            "updatedAtLocation" to null,
+                        ))
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            SecondaryButton("Agree and start location sharing", onClick = { showAgree = true }, modifier = Modifier.fillMaxWidth())
+        }
+    }
+
+    if (showAgree) {
+        AlertDialog(
+            onDismissRequest = { showAgree = false },
+            title = { Text("Agree to live location sharing?") },
+            text = { Text("Your live latitude and longitude, accuracy and timestamp will be visible to authorised organisation administrators. Updates are targeted at every 5 seconds while the foreground location service is running. A persistent notification will be shown. You can stop sharing at any time; stopping also deletes the latest saved coordinates.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showAgree = false
+                    busy = true
+                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        if (uid != null) {
+                            Db.user(uid).child("locationSharing").updateChildren(mapOf(
+                                "enabled" to true,
+                                "consentStatus" to "GIVEN",
+                                "consentAt" to com.google.firebase.database.ServerValue.TIMESTAMP,
+                                "consentVersion" to "location-2026-01",
+                            )).addOnSuccessListener {
+                                ContextCompat.startForegroundService(context, Intent(context, LocationSharingService::class.java).setAction(LocationSharingService.ACTION_START))
+                                busy = false
+                            }.addOnFailureListener { busy = false }
+                        }
+                    } else {
+                        locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                    }
+                }) { Text("I agree") }
+            },
+            dismissButton = { TextButton(onClick = { showAgree = false }) { Text("Cancel") } },
+        )
     }
 }
