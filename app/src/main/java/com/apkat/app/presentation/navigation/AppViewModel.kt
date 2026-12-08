@@ -50,6 +50,8 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
     val action: StateFlow<GateAction> = _action.asStateFlow()
     private var termsWritePending = false
     private var profileWritePending = false
+    /** Whether the gate's last server read found an existing profile (returning user re-accepting terms). */
+    private var profileExists = false
 
     val gate: StateFlow<AppGate> = combine(base, minVersion) { b, min ->
         val blocks = min != null && BuildConfig.VERSION_CODE < min
@@ -106,6 +108,7 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
         }
         try {
             val info = container.users.fetchGateInfo(uid)
+            profileExists = info.hasProfile
             base.value = when {
                 !info.termsAccepted -> AppGate.NeedsTerms(uid)
                 !info.hasProfile -> AppGate.NeedsProfile(uid)
@@ -140,16 +143,15 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
         // onboarding screen open waiting for a slow server acknowledgement.
         container.users.acceptTerms(uid) { error ->
             termsWritePending = false
-            if (error != null) {
-                base.value = AppGate.NeedsTerms(uid)
-                viewModelScope.launch {
-                    container.session.stop()
-                    SyncScheduler.cancelAll(app)
-                }
-                _action.value = GateAction(error = "Terms acceptance couldn't sync: ${error.userMessage}")
-            }
+            if (error != null) onGateWriteRejected(uid, "Terms acceptance couldn't sync: ${error.userMessage}")
         }
-        base.value = AppGate.NeedsProfile(uid)
+        // A returning user who only re-accepts a newer policy already has a profile: never send them
+        // back through profile creation (createdAt is write-once in the Security Rules).
+        if (profileExists) {
+            enterReady(uid)
+        } else {
+            base.value = AppGate.NeedsProfile(uid)
+        }
         _action.value = GateAction()
     }
 
@@ -164,23 +166,40 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
         profileWritePending = true
         _action.value = GateAction(busy = true)
 
-        // The onboarding gate has established that this is a new profile. Queue createdAt and
-        // profile leaves together; the immutable createdAt field is never rewritten on profile edits.
-        container.users.createProfile(uid, name, email, phone) { error ->
+        val onResult: (AppError?) -> Unit = { error ->
             profileWritePending = false
-            if (error != null) {
-                base.value = AppGate.NeedsProfile(uid)
-                viewModelScope.launch {
-                    container.session.stop()
-                    SyncScheduler.cancelAll(app)
-                }
-                _action.value = GateAction(error = "Profile couldn't sync: ${error.userMessage}")
-            }
+            if (error != null) onGateWriteRejected(uid, "Profile couldn't sync: ${error.userMessage}")
         }
-        base.value = AppGate.Ready(uid)
+        if (profileExists) {
+            // Never rewrite the immutable createdAt of an existing profile.
+            container.users.updateProfile(uid, name, email, phone, onResult)
+        } else {
+            // New profile: queue createdAt and the profile leaves together.
+            container.users.createProfile(uid, name, email, phone, onResult)
+            profileExists = true
+        }
+        enterReady(uid)
         _action.value = GateAction()
+    }
+
+    private fun enterReady(uid: String) {
+        base.value = AppGate.Ready(uid)
         container.session.start(uid)
         SyncScheduler.schedulePeriodic(app)
+    }
+
+    /**
+     * A queued onboarding write was rejected by the server. Ignore results for a session that is no
+     * longer current; otherwise stop the session and re-read the server state to pick the right step.
+     */
+    private fun onGateWriteRejected(uid: String, message: String) {
+        if (container.auth.currentUid != uid) return
+        viewModelScope.launch {
+            container.session.stop()
+            SyncScheduler.cancelAll(app)
+            evaluate(uid)
+            _action.value = GateAction(error = message)
+        }
     }
 
     fun clearActionError() {

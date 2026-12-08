@@ -10,15 +10,21 @@ import java.util.Locale
  * timezone; timestamps themselves remain UTC epoch milliseconds in Firebase.
  */
 object Formatters {
+    /** Server timestamps up to this far ahead of the device clock are treated as "now". */
+    const val CLOCK_SKEW_MS = 5 * 60_000L
+
     fun dateTime(ms: Long?): String {
         if (ms == null || ms <= 0) return "—"
         return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
     }
 
     /** Uses Android's localized relative-time phrases instead of English-only abbreviations. */
-    fun relative(ms: Long?, now: Long = System.currentTimeMillis()): String {
+    fun relative(ms: Long?, now: Long = System.currentTimeMillis(), justNow: String = "Just now"): String {
         if (ms == null || ms <= 0) return "—"
-        if (ms > now) return dateTime(ms)
+        val delta = now - ms
+        // Small negative deltas are normal server/device clock skew, not a future event.
+        if (delta < -CLOCK_SKEW_MS) return dateTime(ms)
+        if (delta < DateUtils.MINUTE_IN_MILLIS) return justNow
         return DateUtils.getRelativeTimeSpanString(
             ms,
             now,

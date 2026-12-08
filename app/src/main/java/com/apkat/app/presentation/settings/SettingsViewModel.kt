@@ -67,6 +67,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    private var saveGeneration = 0
+
     fun setName(v: String) = _state.update { it.copy(name = v, dirty = true, save = SaveState.IDLE, saveError = null) }
     fun setEmail(v: String) = _state.update { it.copy(email = v.trim(), dirty = true, save = SaveState.IDLE, saveError = null) }
     fun setPhone(v: String) = _state.update { it.copy(phone = v, dirty = true, save = SaveState.IDLE, saveError = null) }
@@ -74,16 +76,20 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun save() {
         val s = _state.value
         val uid = container.auth.currentUid ?: return
-        if (s.save == SaveState.SAVING) return
+        if (s.save == SaveState.SAVING || (s.save == SaveState.QUEUED && !s.dirty)) return
         if (!Validators.validateProfile(s.name, s.email, s.phone).isValid) {
             _state.update { it.copy(showErrors = true, saveError = "Check the highlighted fields.") }
             return
         }
         _state.update { it.copy(save = SaveState.QUEUED, dirty = false, saveError = null, showErrors = true) }
+        // Fields stay editable while a save is queued; only the newest save may update the UI.
+        val generation = ++saveGeneration
         viewModelScope.launch {
             try {
                 container.users.updateProfile(uid, s.name, s.email, s.phone) { error ->
-                    if (error != null) {
+                    if (generation != saveGeneration) {
+                        // Superseded by a newer save; Firebase applies queued writes in order.
+                    } else if (error != null) {
                         _state.update { it.copy(save = SaveState.IDLE, dirty = true, saveError = "Profile couldn't sync: ${error.userMessage}") }
                     } else {
                         _state.update { it.copy(save = SaveState.SAVED, dirty = false) }

@@ -70,7 +70,7 @@ fun SettingsScreen(container: AppContainer) {
                 SectionCard {
                     ProfileFields(
                         s.name, vm::setName, s.email, vm::setEmail, s.phone, vm::setPhone,
-                        showErrors = s.showErrors, enabled = s.save != SaveState.SAVING && s.save != SaveState.QUEUED, onDone = vm::save,
+                        showErrors = s.showErrors, enabled = s.save != SaveState.SAVING, onDone = vm::save,
                     )
                     s.saveError?.let { Spacer(Modifier.height(8.dp)); Banner(it, Tone.DANGER) }
                     Spacer(Modifier.height(12.dp))

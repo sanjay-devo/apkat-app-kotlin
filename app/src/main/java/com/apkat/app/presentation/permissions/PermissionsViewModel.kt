@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 data class PermissionItemUi(
@@ -143,21 +144,26 @@ class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
     fun setConsent(item: PermissionItemUi, consent: ConsentStatus) {
         _dialog.value = null
         viewModelScope.launch {
-            setConsentQuietly(item.entry.permissionId, consent)
+            if (!setConsentQuietly(item.entry.permissionId, consent)) return@launch
             if (consent == ConsentStatus.WITHDRAWN) _messages.send("Choice saved on this device. Syncing withdrawal; the feature is off.")
             else _messages.send("Choice saved on this device. Syncing with your organisation.")
         }
     }
 
-    private suspend fun setConsentQuietly(permissionId: String, consent: ConsentStatus) {
-        try {
+    /** Returns false when the choice could not even be saved locally (an error was already shown). */
+    private suspend fun setConsentQuietly(permissionId: String, consent: ConsentStatus): Boolean {
+        return try {
             actions.setConsent(permissionId, consent) { error ->
                 if (error != null) {
                     _messages.trySend("Couldn't sync your choice: ${error.userMessage}")
                 }
             }
+            true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _messages.send("Couldn't save your choice: ${AppError.from(e).userMessage}")
+            false
         }
     }
 
