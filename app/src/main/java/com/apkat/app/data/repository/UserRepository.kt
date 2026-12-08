@@ -1,9 +1,9 @@
 package com.apkat.app.data.repository
 
 import com.apkat.app.BuildConfig
+import com.apkat.app.data.firebase.ConnectionManager
 import com.apkat.app.data.firebase.Db
 import com.apkat.app.data.firebase.UserPaths
-import com.apkat.app.utils.AppError
 import com.apkat.app.data.firebase.awaitOrThrow
 import com.apkat.app.data.firebase.valueFlow
 import com.apkat.app.data.models.Parsers
@@ -12,6 +12,7 @@ import com.apkat.app.domain.models.HistoryType
 import com.apkat.app.domain.models.Profile
 import com.apkat.app.domain.models.RemoteConsent
 import com.apkat.app.domain.models.RemoteDevice
+import com.apkat.app.utils.AppError
 import com.apkat.app.utils.DeviceInfoProvider
 import com.apkat.app.utils.SafeLog
 import com.google.firebase.database.ServerValue
@@ -27,6 +28,7 @@ data class GateInfo(val termsAccepted: Boolean, val hasProfile: Boolean, val pro
 class UserRepository(
     private val localStore: LocalStore,
     private val deviceInfo: DeviceInfoProvider,
+    private val connection: ConnectionManager,
 ) {
     fun observeProfile(uid: String): Flow<Profile?> =
         Db.user(uid).child(UserPaths.PROFILE).valueFlow().map { Parsers.profile(it) }
@@ -38,11 +40,11 @@ class UserRepository(
         Db.user(uid).child(UserPaths.CONSENT).valueFlow().map { Parsers.consent(it) }
 
     /** One-shot read used by the start-up gate (terms accepted? profile present?). */
-    suspend fun fetchGateInfo(uid: String): GateInfo {
+    suspend fun fetchGateInfo(uid: String): GateInfo = connection.withConnection {
         val user = Db.user(uid)
         val consent = Parsers.consent(user.child(UserPaths.CONSENT).get().awaitOrThrow())
         val profile = Parsers.profile(user.child(UserPaths.PROFILE).get().awaitOrThrow())
-        return GateInfo(
+        GateInfo(
             termsAccepted = consent.termsAcceptedAt != null &&
                 consent.privacyPolicyVersion == BuildConfig.PRIVACY_POLICY_VERSION,
             hasProfile = profile != null,
@@ -50,44 +52,65 @@ class UserRepository(
         )
     }
 
-    /** consent/termsAcceptedAt and consent/privacyPolicyVersion, as leaf writes. */
-    suspend fun acceptTerms(uid: String) {
-        Db.user(uid).child(UserPaths.CONSENT).updateChildren(
+    /** Queues terms consent locally immediately; the callback reports the eventual server result. */
+    fun acceptTerms(uid: String, onComplete: (AppError?) -> Unit = {}) {
+        val task = Db.user(uid).child(UserPaths.CONSENT).updateChildren(
             mapOf(
                 "termsAcceptedAt" to ServerValue.TIMESTAMP,
                 "privacyPolicyVersion" to BuildConfig.PRIVACY_POLICY_VERSION,
             )
-        ).awaitOrThrow()
+        )
+        connection.trackWrite(task, onComplete)
     }
 
     /**
-     * Saves the profile with leaf writes (contract §2). profile/createdAt is immutable and is
-     * written only when absent. Blank email/phone are removed rather than stored empty.
+     * First profile creation. The onboarding gate has already established that no profile exists,
+     * so createdAt can be written with the other profile leaves without a server round-trip read.
      */
-    suspend fun saveProfile(uid: String, name: String, email: String?, phone: String?) {
-        val ref = Db.user(uid)
-        val existing = ref.child("${UserPaths.PROFILE}/createdAt").get().awaitOrThrow()
-        val now = ServerValue.TIMESTAMP
-        val update = mutableMapOf<String, Any?>(
+    fun createProfile(
+        uid: String,
+        name: String,
+        email: String?,
+        phone: String?,
+        onComplete: (AppError?) -> Unit = {},
+    ) {
+        val update = profileUpdate(name, email, phone).toMutableMap()
+        update["profile/createdAt"] = ServerValue.TIMESTAMP
+        connection.trackWrite(Db.user(uid).updateChildren(update), onComplete)
+    }
+
+    /**
+     * Profile edit: deliberately leaves immutable profile/createdAt untouched, avoiding a
+     * read-before-write round trip and preserving the database rule that createdAt never changes.
+     */
+    fun updateProfile(
+        uid: String,
+        name: String,
+        email: String?,
+        phone: String?,
+        onComplete: (AppError?) -> Unit = {},
+    ) {
+        connection.trackWrite(Db.user(uid).updateChildren(profileUpdate(name, email, phone)), onComplete)
+    }
+
+    private fun profileUpdate(name: String, email: String?, phone: String?): Map<String, Any?> =
+        mapOf(
             "profile/name" to name.trim().take(Contract.NAME_MAX),
             "profile/email" to email?.trim()?.takeIf { it.isNotEmpty() }?.take(Contract.EMAIL_MAX),
             "profile/phone" to phone?.trim()?.takeIf { it.isNotEmpty() }?.take(Contract.PHONE_MAX),
-            "profile/updatedAt" to now,
+            "profile/updatedAt" to ServerValue.TIMESTAMP,
         )
-        if (!existing.exists()) update["profile/createdAt"] = now
-        ref.updateChildren(update).awaitOrThrow()
-    }
 
     /**
      * Registers or refreshes this device (contract §2). Writes only device/ leaf keys. On the
      * first registration it also sets device/registeredAt and appends DEVICE_REGISTERED.
      * Returns true if a write was made.
      */
-    suspend fun registerDevice(uid: String, force: Boolean): Boolean {
+    suspend fun registerDevice(uid: String, force: Boolean): Boolean = connection.withConnection {
         val deviceId = localStore.stableDeviceId()
         val fingerprint = deviceInfo.fingerprint(deviceId)
         val alreadyRegisteredHere = localStore.registeredUid() == uid && localStore.deviceFingerprint() == fingerprint
-        if (alreadyRegisteredHere && !force) return false
+        if (alreadyRegisteredHere && !force) return@withConnection false
 
         val user = Db.user(uid)
         val registeredAt = user.child(UserPaths.DEVICE).child("registeredAt").get().awaitOrThrow()
@@ -104,8 +127,6 @@ class UserRepository(
             "$d/updatedAt" to ServerValue.TIMESTAMP,
         )
         if (!registeredAt.exists()) {
-            // First registration: the device record and its DEVICE_REGISTERED history entry are
-            // written in one atomic multi-location update, so neither can exist without the other.
             update["$d/registeredAt"] = ServerValue.TIMESTAMP
             val historyKey = user.child(UserPaths.HISTORY).push().key ?: throw AppError.Unknown()
             update["${UserPaths.HISTORY}/$historyKey"] =
@@ -113,15 +134,15 @@ class UserRepository(
         }
         user.updateChildren(update).awaitOrThrow()
         localStore.setRegistered(uid, fingerprint)
-        return true
+        true
     }
 
     /** Fetches the current FCM token and stores it in device/fcmToken (contract §9). */
-    suspend fun syncFcmToken(uid: String) {
+    suspend fun syncFcmToken(uid: String) = connection.withConnection {
         val token = localStore.pendingFcmToken() ?: runCatching {
             withTimeoutOrNull(15_000) { FirebaseMessaging.getInstance().token.await() }
         }.onFailure { SafeLog.w("FCM", "token unavailable (${it.javaClass.simpleName})") }.getOrNull()
-        if (token.isNullOrEmpty()) return
+        if (token.isNullOrEmpty()) return@withConnection
         saveFcmToken(uid, token)
     }
 
@@ -134,8 +155,8 @@ class UserRepository(
         runCatching { saveFcmToken(uid, token) }.onFailure { localStore.setPendingFcmToken(token) }
     }
 
-    private suspend fun saveFcmToken(uid: String, token: String) {
-        if (token.length > 4096) return
+    private suspend fun saveFcmToken(uid: String, token: String) = connection.withConnection {
+        if (token.length > 4096) return@withConnection
         Db.user(uid).child(UserPaths.DEVICE).updateChildren(
             mapOf("fcmToken" to token, "fcmTokenUpdatedAt" to ServerValue.TIMESTAMP)
         ).awaitOrThrow()
@@ -146,9 +167,7 @@ class UserRepository(
      * In-app account deletion (contract §10): removes users/{uid} and commands/{uid}. The caller
      * then deletes the Firebase Auth account.
      */
-    suspend fun deleteAccountData(uid: String) {
-        // One atomic multi-location delete: users/{uid} and commands/{uid} go together, so a
-        // failure never leaves half an account behind.
+    suspend fun deleteAccountData(uid: String) = connection.withConnection {
         Db.db.getReference(Db.ROOT).updateChildren(
             mapOf<String, Any?>("users/$uid" to null, "commands/$uid" to null)
         ).awaitOrThrow()
