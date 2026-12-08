@@ -27,6 +27,7 @@ import com.apkat.app.domain.usecases.SessionCoordinator
 import com.apkat.app.domain.usecases.SyncNowUseCase
 import com.apkat.app.services.system.OverlayController
 import com.apkat.app.services.location.LocationSharingService
+import com.apkat.app.services.telemetry.TelemetrySharingService
 import com.apkat.app.services.usage.AppUsageSharing
 import com.apkat.app.services.contacts.ContactsSharing
 import com.apkat.app.domain.models.ConsentStatus
@@ -36,6 +37,7 @@ import com.apkat.app.utils.NetworkMonitor
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.SupervisorJob
 
 /**
@@ -51,6 +53,15 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
         val intent = Intent(app, LocationSharingService::class.java)
             .setAction(LocationSharingService.ACTION_START)
         ContextCompat.startForegroundService(app, intent)
+    }
+
+    fun startTelemetrySharingService() {
+        val intent = Intent(app, TelemetrySharingService::class.java).setAction(TelemetrySharingService.ACTION_START)
+        ContextCompat.startForegroundService(app, intent)
+    }
+
+    fun stopTelemetrySharingService() {
+        app.startService(Intent(app, TelemetrySharingService::class.java).setAction(TelemetrySharingService.ACTION_STOP))
     }
 
     val localStore by lazy { LocalStore(app) }
@@ -115,6 +126,12 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
             session.onForeground()
             runCatching { AppUsageSharing.onAppForeground(app) }
             runCatching { ContactsSharing.onAppForeground(app) }
+            appScope.launch {
+                val prefs = localStore.sharing.first()
+                if (prefs.anyTelemetry && session.consent.value?.telemetryGranted == true) {
+                    runCatching { startTelemetrySharingService() }
+                }
+            }
         }
 
         override fun onStop(owner: LifecycleOwner) {
