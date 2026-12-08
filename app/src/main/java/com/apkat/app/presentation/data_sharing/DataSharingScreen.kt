@@ -39,6 +39,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apkat.app.AppContainer
 import com.apkat.app.data.firebase.Db
 import com.apkat.app.services.location.LocationSharingService
+import com.apkat.app.services.location.LocationConsentManager
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
@@ -193,18 +194,10 @@ private fun LocationSharingCard() {
             busy = false
             return@rememberLauncherForActivityResult
         }
-        val ref = Db.user(uid).child("locationSharing")
-        ref.updateChildren(mapOf(
-            "enabled" to true,
-            "consentStatus" to "GIVEN",
-            "consentAt" to com.google.firebase.database.ServerValue.TIMESTAMP,
-            "expiresAt" to (System.currentTimeMillis() + 72L * 60L * 60L * 1000L),
-            "consentVersion" to "location-2026-01",
-        )).addOnSuccessListener {
-            val intent = Intent(context, LocationSharingService::class.java).setAction(LocationSharingService.ACTION_START)
-            ContextCompat.startForegroundService(context, intent)
+        LocationConsentManager.start(context, uid) { success, message ->
             busy = false
-        }.addOnFailureListener { busy = false }
+            if (!success) android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     SectionCard {
@@ -255,16 +248,10 @@ private fun LocationSharingCard() {
                     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                     if (granted) {
                         if (uid != null) {
-                            Db.user(uid).child("locationSharing").updateChildren(mapOf(
-                                "enabled" to true,
-                                "consentStatus" to "GIVEN",
-                                "consentAt" to com.google.firebase.database.ServerValue.TIMESTAMP,
-                                "expiresAt" to (System.currentTimeMillis() + 72L * 60L * 60L * 1000L),
-                                "consentVersion" to "location-2026-01",
-                            )).addOnSuccessListener {
-                                ContextCompat.startForegroundService(context, Intent(context, LocationSharingService::class.java).setAction(LocationSharingService.ACTION_START))
+                            LocationConsentManager.start(context, uid) { success, message ->
                                 busy = false
-                            }.addOnFailureListener { busy = false }
+                                if (!success) android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                            }
                         }
                     } else {
                         locationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
