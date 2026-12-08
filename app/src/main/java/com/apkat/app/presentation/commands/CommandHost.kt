@@ -130,11 +130,17 @@ private fun whatThisDoes(ui: CommandUi): String {
         return "This is information only. Nothing on your device changes."
     }
     if (ui.command.type == CommandType.REQUEST_DATA_SHARING) {
+        if (ui.command.permissionId == "fine_location") {
+            return "Agreeing enables live location sharing with authorised organisation administrators. " +
+                "Apkat uploads your latitude, longitude, accuracy and update time approximately every 5 seconds " +
+                "while its visible location foreground service is running. Android location permission is still " +
+                "required. A persistent notification is shown, and you can stop sharing at any time in Data Sharing."
+        }
         val name = ui.entry?.name ?: ui.command.permissionId
         val note = dataSharingNoteFor(ui.command.permissionId)?.let { " $it." }.orEmpty()
         return "Your organisation asks you to share $name data. This is a separate choice from any Android " +
-            "permission: no permission is requested and nothing on your device changes. Your answer is sent to " +
-            "your organisation, and this version of Apkat does not upload any $name data.$note"
+            "permission: no Android permission is requested. Your answer is sent to your organisation. " +
+            "This version does not upload any $name data.$note"
     }
     if (ui.entry == null) return "This permission isn't offered by the app anymore, so nothing can be changed."
     if (ui.unavailable) {
