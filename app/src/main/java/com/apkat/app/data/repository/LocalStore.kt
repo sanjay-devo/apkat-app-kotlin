@@ -121,7 +121,7 @@ class LocalStore(context: Context) {
         }
     }
 
-    /** Clears per-account state on sign-out or deletion. The app-scoped device ID is kept. */
+    /** Clears per-account state on session reset or deletion. The app-scoped device ID is kept. */
     suspend fun clearAccountState() {
         store.edit { p ->
             p.remove(Keys.SHARE_BATTERY)

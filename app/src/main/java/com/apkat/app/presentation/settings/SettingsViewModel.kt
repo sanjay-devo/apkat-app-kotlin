@@ -25,7 +25,9 @@ data class SettingsUiState(
     val showErrors: Boolean = false,
     val save: SaveState = SaveState.IDLE,
     val saveError: String? = null,
-    val accountEmail: String? = null,
+    val userId: String? = null,
+    /** False only for a session kept from an Email/Password install (app 1.0.1 and earlier). */
+    val anonymous: Boolean = true,
     val deviceId: String? = null,
     val dirty: Boolean = false,
     val deleting: Boolean = false,
@@ -42,7 +44,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun load() {
         val uid = container.auth.currentUid ?: return
-        _state.update { it.copy(loading = true, loadError = null, accountEmail = container.auth.currentUser?.email) }
+        _state.update { it.copy(loading = true, loadError = null, userId = uid, anonymous = container.auth.currentUser?.isAnonymous != false) }
         viewModelScope.launch {
             val deviceId = container.localStore.stableDeviceId()
             try {
@@ -55,7 +57,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 _state.update {
                     it.copy(
                         loading = false, deviceId = deviceId,
-                        name = profile?.name.orEmpty(), email = profile?.email ?: it.accountEmail.orEmpty(),
+                        name = profile?.name.orEmpty(), email = profile?.email.orEmpty(),
                         phone = profile?.phone.orEmpty(), dirty = false,
                     )
                 }
@@ -90,16 +92,12 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun signOut() {
-        viewModelScope.launch { container.account.signOut() }
-    }
-
-    fun deleteAccount(password: String) {
+    fun deleteAccount() {
         if (_state.value.deleting) return
         _state.update { it.copy(deleting = true, deleteError = null) }
         viewModelScope.launch {
             try {
-                container.account.deleteAccount(password)
+                container.account.deleteAccount()
             } catch (e: Exception) {
                 _state.update { it.copy(deleting = false, deleteError = AppError.from(e).userMessage) }
             }

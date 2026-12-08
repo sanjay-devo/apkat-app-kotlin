@@ -8,6 +8,7 @@ import com.apkat.app.BuildConfig
 import com.apkat.app.services.synchronization.SyncScheduler
 import com.apkat.app.utils.AppError
 import com.apkat.app.utils.Validators
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,14 +20,20 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** The start-up gate: Firebase config → sign-in → minimum version → terms → profile → main app. */
+/**
+ * The start-up gate: Firebase config → silent anonymous session → minimum version → terms →
+ * profile → main app. There is no sign-in or sign-up screen.
+ */
 sealed interface AppGate {
     data object Loading : AppGate
     data object ConfigMissing : AppGate
-    data class SignedOut(val message: String?) : AppGate
+    /** Starting (or restarting) the silent anonymous session. */
+    data object Connecting : AppGate
+    /** The anonymous session could not be started (offline, or the provider is disabled). */
+    data class SessionFailed(val message: String) : AppGate
     data class UpdateRequired(val minVersionCode: Long) : AppGate
     data class NeedsTerms(val uid: String) : AppGate
-    data class NeedsProfile(val uid: String, val email: String?) : AppGate
+    data class NeedsProfile(val uid: String) : AppGate
     data class Ready(val uid: String) : AppGate
     data class Failed(val message: String) : AppGate
 }
@@ -44,7 +51,7 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
 
     val gate: StateFlow<AppGate> = combine(base, minVersion) { b, min ->
         val blocks = min != null && BuildConfig.VERSION_CODE < min
-        if (blocks && b !is AppGate.SignedOut && b !is AppGate.ConfigMissing) AppGate.UpdateRequired(min!!) else b
+        if (blocks && b !is AppGate.Connecting && b !is AppGate.SessionFailed && b !is AppGate.ConfigMissing) AppGate.UpdateRequired(min!!) else b
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AppGate.Loading)
 
     init {
@@ -57,13 +64,25 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
                         minVersionJob?.cancel()
                         minVersion.value = null
                         container.session.stop()
-                        base.value = AppGate.SignedOut(container.auth.signOutReason.value)
+                        startAnonymousSession()
                     } else {
                         observeMinVersion()
                         evaluate(user.uid)
                     }
                 }
             }
+        }
+    }
+
+    /** Signs in anonymously; the auth-state listener above then evaluates the new UID. */
+    private suspend fun startAnonymousSession() {
+        base.value = AppGate.Connecting
+        try {
+            container.auth.ensureSignedIn()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (container.auth.currentUid == null) base.value = AppGate.SessionFailed(AppError.from(e).userMessage)
         }
     }
 
@@ -79,15 +98,15 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
     private suspend fun evaluate(uid: String) {
         base.value = AppGate.Loading
         if (!container.auth.validateSession()) {
-            container.session.stop()
-            container.auth.signOut("Your session has expired. Please sign in again.")
+            // Firebase says this anonymous account is gone: start a fresh one.
+            container.account.resetSession()
             return
         }
         try {
             val info = container.users.fetchGateInfo(uid)
             base.value = when {
                 !info.termsAccepted -> AppGate.NeedsTerms(uid)
-                !info.hasProfile -> AppGate.NeedsProfile(uid, container.auth.currentUser?.email)
+                !info.hasProfile -> AppGate.NeedsProfile(uid)
                 else -> AppGate.Ready(uid)
             }
             if (base.value is AppGate.Ready) {
@@ -97,7 +116,7 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
         } catch (e: Exception) {
             val err = AppError.from(e)
             if (err is AppError.AuthExpired) {
-                container.auth.signOut(err.userMessage)
+                container.account.resetSession()
             } else {
                 base.value = AppGate.Failed(err.userMessage)
             }
@@ -105,8 +124,8 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
     }
 
     fun retry() {
-        val uid = container.auth.currentUid ?: return
-        viewModelScope.launch { evaluate(uid) }
+        val uid = container.auth.currentUid
+        viewModelScope.launch { if (uid == null) startAnonymousSession() else evaluate(uid) }
     }
 
     fun acceptTerms() {
@@ -128,10 +147,6 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
             container.users.saveProfile(uid, name, email, phone)
             evaluate(uid)
         }
-    }
-
-    fun signOut() {
-        viewModelScope.launch { container.account.signOut() }
     }
 
     fun clearActionError() {

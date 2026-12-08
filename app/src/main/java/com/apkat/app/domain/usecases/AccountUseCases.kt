@@ -5,9 +5,13 @@ import com.apkat.app.data.repository.LocalStore
 import com.apkat.app.data.repository.UserRepository
 import com.apkat.app.services.synchronization.SyncScheduler
 import com.apkat.app.utils.AppError
+import com.apkat.app.utils.SafeLog
 import android.content.Context
 
-/** Sign-out and in-app account deletion (contract §3, §10). */
+/**
+ * Session reset and in-app account deletion (contract §3, §10). There is no sign-in screen and
+ * no sign-out: the app always runs on a silent anonymous Firebase session.
+ */
 class AccountUseCases(
     private val context: Context,
     private val auth: AuthRepository,
@@ -15,8 +19,11 @@ class AccountUseCases(
     private val session: SessionCoordinator,
     private val localStore: LocalStore,
 ) {
-    /** Sets presence offline, stops listeners and background sync, then signs out. */
-    suspend fun signOut() {
+    /**
+     * Drops the local session after Firebase reports the account gone. Sets presence offline,
+     * stops listeners and background sync; the app gate then signs in anonymously again.
+     */
+    suspend fun resetSession() {
         session.stop()
         SyncScheduler.cancelAll(context)
         localStore.clearAccountState()
@@ -24,16 +31,25 @@ class AccountUseCases(
     }
 
     /**
-     * Re-authenticates first (so deletion cannot fail half-way on "recent login required"),
-     * then deletes users/{uid} and commands/{uid}, then the Firebase Auth account.
+     * Deletes users/{uid} and commands/{uid}, then the anonymous Firebase Auth account. The app
+     * gate then signs in anonymously with a fresh UID and starts the first-run flow again.
      */
-    suspend fun deleteAccount(password: String) {
+    suspend fun deleteAccount() {
         val uid = auth.currentUid ?: throw AppError.AuthExpired()
-        auth.reauthenticate(password)
         session.stopForDeletion()
         SyncScheduler.cancelAll(context)
-        users.deleteAccountData(uid)
-        auth.deleteAuthUser()
-        auth.signOut("Your account and its data were deleted.")
+        try {
+            users.deleteAccountData(uid)
+        } catch (e: Exception) {
+            // Nothing was deleted: resume the session so the app keeps working, then report.
+            session.start(uid)
+            throw e
+        }
+        // The data is gone. If Firebase refuses to delete the anonymous Auth user (e.g. it wants
+        // a recent sign-in), drop the session anyway: an anonymous account with no data and no
+        // way to sign back in to it is inert.
+        runCatching { auth.deleteAuthUser() }
+            .onFailure { SafeLog.w("Account", "anonymous auth user not deleted (${it.javaClass.simpleName})") }
+        auth.signOut()
     }
 }

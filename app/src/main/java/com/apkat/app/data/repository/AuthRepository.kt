@@ -2,27 +2,29 @@ package com.apkat.app.data.repository
 
 import com.apkat.app.data.firebase.awaitOrThrow
 import com.apkat.app.utils.AppError
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
- * Firebase Email/Password authentication. The Auth UID is the user ID everywhere in the
- * database. The app never signs in as an admin and holds no admin credentials.
+ * Silent Firebase Anonymous Authentication. There is no sign-in or sign-up screen: on first
+ * launch the app calls signInAnonymously() and Firebase persists that session on the device.
+ * The anonymous Auth UID is the user ID everywhere in the database, so the Security Rules
+ * (`auth.uid === $uid`) work unchanged. The app never signs in as an admin and holds no admin
+ * credentials.
+ *
+ * Limitation: uninstalling the app or clearing its data discards the anonymous session, and the
+ * next launch creates a new UID (a new user record in the dashboard).
  */
 class AuthRepository(private val auth: FirebaseAuth) {
 
-    /** Why the user was last signed out (e.g. session expired), shown on the sign-in screen. */
-    private val _signOutReason = MutableStateFlow<String?>(null)
-    val signOutReason: StateFlow<String?> = _signOutReason.asStateFlow()
+    private val signInLock = Mutex()
 
     val currentUser: FirebaseUser? get() = auth.currentUser
     val currentUid: String? get() = auth.currentUser?.uid
@@ -33,26 +35,15 @@ class AuthRepository(private val auth: FirebaseAuth) {
         awaitClose { auth.removeAuthStateListener(listener) }
     }.distinctUntilChanged { a, b -> a?.uid == b?.uid }
 
-    suspend fun signIn(email: String, password: String) {
-        _signOutReason.value = null
-        auth.signInWithEmailAndPassword(email.trim(), password).awaitOrThrow(30_000)
-    }
-
-    suspend fun signUp(email: String, password: String) {
-        _signOutReason.value = null
-        auth.createUserWithEmailAndPassword(email.trim(), password).awaitOrThrow(30_000)
-    }
-
-    /** Always succeeds from the caller's view, so the UI cannot reveal whether an account exists. */
-    suspend fun sendPasswordReset(email: String) {
-        runCatching { auth.sendPasswordResetEmail(email.trim()).awaitOrThrow(30_000) }
-            .onFailure { if (AppError.from(it) is AppError.Offline) throw AppError.Offline() }
-    }
-
-    suspend fun reauthenticate(password: String) {
-        val user = auth.currentUser ?: throw AppError.AuthExpired()
-        val email = user.email ?: throw AppError.AuthExpired()
-        user.reauthenticate(EmailAuthProvider.getCredential(email, password)).awaitOrThrow(30_000)
+    /**
+     * Returns the current UID, signing in anonymously first when there is no session. Calls are
+     * serialised so concurrent callers never create two anonymous accounts.
+     */
+    suspend fun ensureSignedIn(): String = signInLock.withLock {
+        auth.currentUser?.uid ?: run {
+            val result = auth.signInAnonymously().awaitOrThrow(30_000)
+            result.user?.uid ?: auth.currentUser?.uid ?: throw AppError.AuthUnavailable()
+        }
     }
 
     /**
@@ -78,12 +69,11 @@ class AuthRepository(private val auth: FirebaseAuth) {
         user.delete().awaitOrThrow(30_000)
     }
 
-    fun signOut(reason: String? = null) {
-        _signOutReason.value = reason
+    /**
+     * Drops the local session (used only after account deletion or when Firebase reports the
+     * account gone). The app gate then signs in anonymously again with a fresh UID.
+     */
+    fun signOut() {
         auth.signOut()
-    }
-
-    fun clearSignOutReason() {
-        _signOutReason.value = null
     }
 }

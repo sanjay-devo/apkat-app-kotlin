@@ -47,7 +47,7 @@ class PresenceManager(private val scope: CoroutineScope) {
         }
     }
 
-    /** Stops listening and marks the user offline. Used on background and on sign-out. */
+    /** Stops listening and marks the user offline. Used on background, session reset and account deletion. */
     suspend fun goOffline(uid: String) {
         stopListening()
         runCatching {

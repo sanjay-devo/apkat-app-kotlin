@@ -107,4 +107,13 @@ class ContractTest {
         assertNotNull(Validators.validatePhone("90+000000000"))
         assertNotNull(Validators.validatePhone("abc1234567"))
     }
+
+    @Test
+    fun profileNeedsOnlyANameNoEmail() {
+        // 1.0.2: anonymous auth, so email is never required anywhere.
+        assertTrue(Validators.validateProfile("Asha Rao", "", "").isValid)
+        assertTrue(Validators.validateProfile("Asha Rao", "  ", "+91 90000 00001").isValid)
+        assertFalse(Validators.validateProfile("", "", "").isValid)
+        assertFalse(Validators.validateProfile("Asha Rao", "not-an-email", "").isValid)
+    }
 }

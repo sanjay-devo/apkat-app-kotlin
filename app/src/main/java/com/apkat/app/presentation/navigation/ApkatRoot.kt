@@ -15,9 +15,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apkat.app.AppContainer
-import com.apkat.app.presentation.auth.AuthScreen
-import com.apkat.app.presentation.auth.ProfileSetupScreen
-import com.apkat.app.presentation.auth.TermsScreen
+import com.apkat.app.presentation.onboarding.ProfileSetupScreen
+import com.apkat.app.presentation.onboarding.TermsScreen
 import com.apkat.app.presentation.components.AppViewModelFactory
 import com.apkat.app.presentation.components.ErrorState
 import com.apkat.app.presentation.components.LoadingState
@@ -43,7 +42,12 @@ fun ApkatRoot(container: AppContainer, deepLinks: MutableStateFlow<DeepLink?>) {
                     message = "This build has no google-services.json. Add the file for com.apkat.app from the Firebase console and rebuild (see README).",
                     icon = Icons.Outlined.SettingsSuggest,
                 )
-                is AppGate.SignedOut -> AuthScreen(container, initialMessage = g.message)
+                AppGate.Connecting -> LoadingState("Setting up a secure session…")
+                is AppGate.SessionFailed -> ErrorState(
+                    title = "Can't start Apkat",
+                    message = g.message,
+                    onRetry = vm::retry,
+                )
                 is AppGate.UpdateRequired -> MessageState(
                     title = "Update required",
                     message = "This version of Apkat is no longer supported. Update the app to continue.",
@@ -53,11 +57,11 @@ fun ApkatRoot(container: AppContainer, deepLinks: MutableStateFlow<DeepLink?>) {
                 )
                 is AppGate.NeedsTerms -> TermsScreen(
                     busy = action.busy, error = action.error,
-                    onAccept = vm::acceptTerms, onSignOut = vm::signOut,
+                    onAccept = vm::acceptTerms,
                 )
                 is AppGate.NeedsProfile -> ProfileSetupScreen(
-                    initialEmail = g.email.orEmpty(), busy = action.busy, error = action.error,
-                    onSubmit = vm::completeProfile, onSignOut = vm::signOut,
+                    busy = action.busy, error = action.error,
+                    onSubmit = vm::completeProfile,
                 )
                 is AppGate.Failed -> ErrorState(
                     title = "Can't reach Apkat",

@@ -23,7 +23,7 @@
     <string name="channel_data_sharing">Data sharing</string>
     <string name="channel_data_sharing_desc">Changes to what you share and reminders about your choices.</string>
     <string name="channel_account">Account</string>
-    <string name="channel_account_desc">Sign-in and account notices.</string>
+    <string name="channel_account_desc">Account and session notices.</string>
     <string name="channel_sync">Sync</string>
     <string name="channel_sync_desc">Problems syncing your status with the server.</string>
     <string name="channel_app_update">App updates</string>

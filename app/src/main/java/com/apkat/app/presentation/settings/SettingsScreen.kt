@@ -40,11 +40,9 @@ import com.apkat.app.presentation.components.Banner
 import com.apkat.app.presentation.components.ErrorState
 import com.apkat.app.presentation.components.InfoRow
 import com.apkat.app.presentation.components.LoadingState
-import com.apkat.app.presentation.components.PasswordField
 import com.apkat.app.presentation.components.PrimaryButton
 import com.apkat.app.presentation.components.ProfileFields
 import com.apkat.app.presentation.components.ScreenScaffold
-import com.apkat.app.presentation.components.SecondaryButton
 import com.apkat.app.presentation.components.SectionCard
 import com.apkat.app.presentation.components.SectionHeader
 import com.apkat.app.presentation.components.Tone
@@ -96,10 +94,9 @@ fun SettingsScreen(container: AppContainer) {
 
                 SectionHeader("Account")
                 SectionCard {
-                    InfoRow("Signed in as", s.accountEmail ?: "—")
+                    InfoRow("Account", if (s.anonymous) "Anonymous · this device" else "Kept from an earlier version")
+                    InfoRow("User ID", s.userId ?: "—")
                     InfoRow("App version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                    Spacer(Modifier.height(8.dp))
-                    SecondaryButton("Sign out", vm::signOut, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
                     TextButton(
                         onClick = { confirmDelete = true },
@@ -122,24 +119,21 @@ fun SettingsScreen(container: AppContainer) {
 }
 
 @Composable
-private fun DeleteAccountDialog(deleting: Boolean, error: String?, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
-    var password by rememberSaveable { mutableStateOf("") }
+private fun DeleteAccountDialog(deleting: Boolean, error: String?, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = { if (!deleting) onDismiss() },
         title = { Text("Delete your account?") },
         text = {
             Column {
                 Text(
-                    "This permanently deletes your profile, device record, permission history, shared data and pending requests from the server, then deletes your sign-in. This can't be undone.",
+                    "This permanently deletes your profile, device record, permission history, shared data and pending requests from the server, then resets this app to a fresh start. This can't be undone.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                Spacer(Modifier.height(12.dp))
-                PasswordField(password, { password = it }, label = "Enter your password to confirm", enabled = !deleting)
                 error?.let { Spacer(Modifier.height(8.dp)); Banner(it, Tone.DANGER) }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(password) }, enabled = password.isNotEmpty() && !deleting) {
+            TextButton(onClick = onConfirm, enabled = !deleting) {
                 Text(if (deleting) "Deleting…" else "Delete", color = LocalStatusColors.current.danger)
             }
         },

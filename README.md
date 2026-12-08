@@ -1,7 +1,7 @@
 # Apkat for Android
 
 Apkat is the native Android client for the **Apkat admin dashboard** (Firebase project `apkat-app`).
-It registers a signed-in user's device, reports the **real** Android status of the permissions the
+It registers the device user's device, reports the **real** Android status of the permissions the
 admin defines in the live Permission Registry, records the user's consent, handles admin requests
 (commands) transparently, and shares optional device health data **only** with explicit opt-in.
 It follows the dashboard's integration contract (`docs/ANDROID_INTEGRATION.md` in the dashboard
@@ -15,11 +15,11 @@ repo) exactly, so it works with the deployed Security Rules with **no backend ch
 
 ## What the user sees
 
-- **Auth gate**: Firebase Email/Password sign-in / sign-up / password reset. The Auth UID is the user ID everywhere.
-- **Terms → profile** on first use (terms version `2026-01` is written to `consent/`). No permission is requested at launch.
+- **No login or sign-up screen** (from 1.0.2). On first launch the app signs in silently with **Firebase Anonymous Authentication** (`signInAnonymously()`); Firebase keeps that session on the device. The anonymous Auth UID is the user ID everywhere, so the dashboard's Security Rules (`auth.uid === $uid`) work unchanged. If the anonymous sign-in fails (offline, or the Anonymous provider is disabled), the app shows a "Can't start Apkat" screen with **Try again**, never a login form.
+- **Terms → profile** on first use (terms version `2026-01` is written to `consent/`). Only Full name is required; Phone and Email are optional. No permission is requested at launch.
 - **Home**: "Apkat" and "Coming Soon". A small "Sharing on" indicator appears only while optional data sharing is on.
 - **Bottom navigation**: exactly two tabs, Home and Settings (64 dp, state preserved per tab).
-  - Tap **Settings** → profile (Full name, Email, Phone, validated, saves with loading/success states), sign out, delete account.
+  - Tap **Settings** → profile (Full name, Email (optional), Phone (optional), validated, saves with loading/success states), account info (Anonymous · User ID · app version), delete account. There is no sign-out (there is no account to sign out of).
   - **Long-press Settings for 0.9 s** → **Advanced settings** (haptic feedback; TalkBack exposes it as a named long-click action):
     Permission management · Data sharing management · Activity history · Device information · Synchronization status · App information.
 - **Admin requests** appear as a dialog over any screen, explaining exactly what will happen.
@@ -55,15 +55,15 @@ background service**.
 | Contract section | Implementation |
 |---|---|
 | §0 `Db` object | `data/firebase/Db.kt` (URL `https://apkat-app-default-rtdb.firebaseio.com`, root `deviceManagement`) |
-| §1 Auth | `AuthRepository`; UID is the key; no admin sign-in, no admin credentials |
+| §1 Auth | `AuthRepository`: silent Firebase Anonymous Auth (`ensureSignedIn()`); anonymous UID is the key; no admin sign-in, no admin credentials |
 | §2 Registration | `UserRepository.saveProfile` (createdAt only if absent) and `registerDevice` (device leaf keys on every app start; `registeredAt` + `DEVICE_REGISTERED` history the first time); terms → `consent/termsAcceptedAt`, `privacyPolicyVersion = "2026-01"`; `deviceId` = app-generated UUID in DataStore |
-| §3 Presence | `PresenceManager`: `.info/connected` + `onDisconnect`, `lastActive` heartbeat every 5 min, offline on background and sign-out |
+| §3 Presence | `PresenceManager`: `.info/connected` + `onDisconnect`, `lastActive` heartbeat every 5 min, offline on background, session reset and account deletion |
 | §4 Registry | `RegistryRepository.observe()`; entries with `enabled && !archived && minSdk ≤ SDK ≤ maxSdk`, ordered by `displayOrder`; `PermissionHandlers` maps each entry (by `androidPermission`/`permissionType`) to a checker and requester; no handler or wrong SDK → `UNAVAILABLE` |
 | §5 Reporting | `ReportPermissionStatusesUseCase`: on start, resume, after each request and on registry change; writes only on change; leaf keys `deviceStatus/consent/updatedAt/reportedBy`; `PERMISSION_CHANGE` / `CONSENT_CHANGE` history; `featureEnabled` read-only via `FeatureController` |
 | §6 Telemetry | `DataSharingManager` + `TelemetryRepository`: consent written first in a separate call, telemetry only while granted, erased on withdrawal; `TELEMETRY_CONSENT_CHANGE` history |
 | §7–8 Commands | `CommandRepository` listens to `PENDING` and `DELIVERED`; on receipt expire (if `expiresAt ≤ serverNow`) or mark delivered; `CommandHost` shows rationale; `respond(approved)`; then real re-check and report |
 | §9 FCM | `PushService`: token → `device/fcmToken`; data message `{commandId}` → read from DB, deliver/expire, generic notification with deep link |
-| §10 Min version, deletion | `systemSettings/public/minAppVersionCode` gate; in-app deletion of `users/{uid}` + `commands/{uid}` then `currentUser.delete()` |
+| §10 Min version, deletion | `systemSettings/public/minAppVersionCode` gate; in-app deletion of `users/{uid}` + `commands/{uid}`, then `currentUser.delete()` and a fresh anonymous session |
 
 See `docs/FIREBASE_RULES_RECOMMENDATIONS.md` for a write-by-write mapping to `database.rules.json`, and `SECURITY.md` for the no-collection guarantees.
 
@@ -96,7 +96,16 @@ permissions; the registry seeds them disabled).
 
 - Android Studio Koala (2024.1.1) or newer, or the command line with **JDK 17** and the Android SDK (platform 34, build-tools 34).
 - `app/google-services.json` for Firebase project **apkat-app** is already committed (see §1).
-- Firebase Authentication with the **Email/Password** provider enabled (Firebase console → Authentication → Sign-in method).
+- Firebase Authentication with the **Anonymous** provider enabled (Firebase console → Authentication → Sign-in method → Anonymous → Enable). Email/Password stays enabled for the dashboard's admins only; the app never uses it.
+
+### Authentication (anonymous, from 1.0.2)
+
+- No sign-in, sign-up or password-reset UI exists in the app. `AuthRepository.ensureSignedIn()` calls `FirebaseAuth.signInAnonymously()` once when there is no session; calls are serialised so one install never creates two accounts.
+- The session persists across app restarts and updates (Firebase stores it on the device).
+- **Limitation:** uninstalling the app or clearing its data discards the anonymous session. The next launch creates a **new UID**, i.e. a new user record in the dashboard (the old record can be deleted there). There is no way to recover the old identity.
+- If Firebase reports the anonymous account gone or disabled, the app drops the local session and starts a fresh anonymous one.
+- **Delete account** (Settings) removes `users/{uid}` and `commands/{uid}`, deletes the anonymous Auth user, and starts again from the terms screen with a new UID. No password is asked.
+- Users who installed 1.0.1 and signed in with Email/Password keep that session after updating to 1.0.2 (same UID, no new record); only new installs are anonymous.
 
 ## 1. Firebase config (`app/google-services.json`, committed)
 
@@ -108,7 +117,7 @@ refresh it: Firebase console → project **apkat-app** → Project settings → 
 
 **Register the signing fingerprints (manual step).** Firebase console → Project settings → *Your
 apps* → Android app `com.apkat.app` → *Add fingerprint*: add the release **SHA-1** and **SHA-256**
-(listed in [`release/1.0.1/RELEASE_NOTES.md`](release/1.0.1/RELEASE_NOTES.md)), plus your debug
+(listed in [`release/1.0.2/RELEASE_NOTES.md`](release/1.0.2/RELEASE_NOTES.md); same key as 1.0.1), plus your debug
 fingerprints if you build debug APKs. If you publish on Google Play with Play App Signing, also add
 the **App signing key** SHA-1/SHA-256 from Play Console → Setup → App integrity.
 
@@ -176,6 +185,7 @@ AAB, `SHA256SUMS.txt` and `RELEASE_NOTES.md` (including the signing certificate 
 
 | Version | versionCode | Files |
 |---|---|---|
+| 1.0.2 | 3 | [`release/1.0.2/`](release/1.0.2/) |
 | 1.0.1 | 2 | [`release/1.0.1/`](release/1.0.1/) |
 
 ## 4. Install
@@ -185,7 +195,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 # or
 adb install -r app/build/outputs/apk/release/app-release.apk
 # or the published build
-adb install -r release/1.0.1/apkat-app-1.0.1.apk
+adb install -r release/1.0.2/apkat-app-1.0.2.apk
 ```
 
 Or copy the APK to the device and open it (allow "Install unknown apps" for the file manager).
@@ -194,7 +204,7 @@ Or copy the APK to the device and open it (allow "Install unknown apps" for the 
 
 1. **Release SHA-1 and SHA-256 registered** on the Firebase Android app `com.apkat.app` (project `apkat-app`); `app/google-services.json` itself is committed.
 2. **The `apkat-release` keystore** and its password (`APKAT_*` environment variables or `keystore.properties`), kept outside the repository.
-3. **Email/Password sign-in enabled** in Firebase Authentication.
+3. **Anonymous sign-in enabled** in Firebase Authentication (Email/Password remains for dashboard admins).
 4. *(Optional, for push)* a **Cloud Function** that sends a data-only FCM message `{ "commandId": "<id>" }` to `users/{uid}/device/fcmToken` when a command is created. Without it, requests still arrive whenever the app is open (live listener).
 5. *(Optional)* `systemSettings/public/minAppVersionCode` in the dashboard to force updates.
 6. Before publishing on Google Play: declarations for `MANAGE_EXTERNAL_STORAGE`, `ACCESS_BACKGROUND_LOCATION`, `PACKAGE_USAGE_STATS`, `SYSTEM_ALERT_WINDOW`, the accessibility service and device admin, which Play reviews. Remove from the manifest any you will not use.
@@ -203,7 +213,7 @@ Or copy the APK to the device and open it (allow "Install unknown apps" for the 
 
 The code paths below depend on real Android system screens and cannot be verified in CI:
 
-- Sign-up/sign-in against the real project; first-run terms → profile → registration; `registeredAt` and the `DEVICE_REGISTERED` history entry in the dashboard.
+- Silent anonymous sign-in against the real project (no login screen; Anonymous provider on/off → retry screen); first-run terms → profile (email blank) → registration; `registeredAt` and the `DEVICE_REGISTERED` history entry in the dashboard.
 - Each permission card: rationale → system dialog → result reported; deny twice → "Denied permanently" → App settings path; revoke in system Settings → status updates on resume.
 - Settings-based permissions: overlay, usage access, all-files access (Android 11+), accessibility (on Android 13+ sideloaded installs, the user must first allow "restricted settings" in App info), device admin activation/deactivation.
 - Background location on Android 10 vs 11+ (Settings page "Allow all the time").
@@ -212,7 +222,7 @@ The code paths below depend on real Android system screens and cannot be verifie
 - FCM: token saved to `device/fcmToken`; data message with `commandId` while the app is closed shows a notification that opens the request (requires the Cloud Function and notification permission on Android 13+).
 - Data sharing: turning battery/storage or network on writes consent then telemetry; turning off removes it; "Stop all" erases telemetry.
 - WorkManager periodic sync (about hourly, network + battery-not-low), after reboot (BootReceiver) and after an app update.
-- Min-version gate, in-app account deletion (password re-entry, data removed in the dashboard, sign-in deleted).
+- Min-version gate, in-app account deletion (no password, data removed in the dashboard, anonymous user deleted, fresh UID afterwards); reinstall/clear data creates a new user record.
 - Light/dark theme, large font sizes, TalkBack (including the long-press action on the Settings tab), gesture vs 3-button navigation (edge-to-edge).
 - Devices without camera/telephony/Bluetooth report those permissions as Unavailable.
 

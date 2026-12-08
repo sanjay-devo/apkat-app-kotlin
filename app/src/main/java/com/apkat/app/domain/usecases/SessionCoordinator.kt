@@ -42,7 +42,8 @@ sealed interface RegistryState {
 /**
  * Everything that runs while a registered user has the app open: presence, live registry and
  * status reporting, command delivery, feature flags, telemetry consent reconciliation and the FCM
- * token. Started by the app gate when the user reaches the main screen; stopped on sign-out.
+ * token. Started by the app gate when the user reaches the main screen; stopped when the session
+ * is reset or the account is deleted.
  */
 class SessionCoordinator(
     private val scope: CoroutineScope,
@@ -196,7 +197,7 @@ class SessionCoordinator(
             scope.launch {
                 if (!auth.validateSession()) {
                     stop()
-                    auth.signOut("Your session has expired. Please sign in again.")
+                    auth.signOut() // The app gate signs in anonymously again.
                 }
             }
         }

@@ -1,4 +1,4 @@
-package com.apkat.app.presentation.auth
+package com.apkat.app.presentation.onboarding
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +35,7 @@ import com.apkat.app.presentation.components.Tone
 import com.apkat.app.utils.Validators
 
 private val COLLECTED = listOf(
-    "Your profile: name, email and phone.",
+    "Your profile: name, and phone and email if you add them.",
     "Basic device identity: an app-generated device ID (not IMEI or serial), manufacturer, model, Android and app versions, and whether the app is online.",
     "The status of each permission and your consent choices, as Android reports them.",
     "Optional, only if you turn it on: battery level, storage totals and network type. You can stop this any time, and it is erased when you do.",
@@ -50,7 +49,7 @@ private val NEVER = listOf(
 )
 
 @Composable
-fun TermsScreen(busy: Boolean, error: String?, onAccept: () -> Unit, onSignOut: () -> Unit) {
+fun TermsScreen(busy: Boolean, error: String?, onAccept: () -> Unit) {
     var agreed by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier
@@ -101,20 +100,17 @@ fun TermsScreen(busy: Boolean, error: String?, onAccept: () -> Unit, onSignOut: 
         error?.let { Spacer(Modifier.height(8.dp)); Banner(it, Tone.DANGER) }
         Spacer(Modifier.height(16.dp))
         PrimaryButton("Accept and continue", onAccept, enabled = agreed, loading = busy, modifier = Modifier.fillMaxWidth())
-        TextButton(onClick = onSignOut, enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Sign out") }
     }
 }
 
 @Composable
 fun ProfileSetupScreen(
-    initialEmail: String,
     busy: Boolean,
     error: String?,
     onSubmit: (String, String, String) -> Unit,
-    onSignOut: () -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf("") }
-    var email by rememberSaveable { mutableStateOf(initialEmail) }
+    var email by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
     var showErrors by rememberSaveable { mutableStateOf(false) }
     val submit = {
@@ -132,7 +128,7 @@ fun ProfileSetupScreen(
         Text("Your profile", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(8.dp))
         Text(
-            "Your organisation sees this to recognise your device. You can change it later in Settings.",
+            "Your organisation sees this to recognise your device. Only your name is required. You can change it any time in Settings → Profile.",
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(20.dp))
@@ -143,6 +139,5 @@ fun ProfileSetupScreen(
         error?.let { Spacer(Modifier.height(8.dp)); Banner(it, Tone.DANGER) }
         Spacer(Modifier.height(20.dp))
         PrimaryButton("Continue", submit, loading = busy, modifier = Modifier.fillMaxWidth())
-        TextButton(onClick = onSignOut, enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Sign out") }
     }
 }

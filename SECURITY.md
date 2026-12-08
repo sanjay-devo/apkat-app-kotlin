@@ -8,10 +8,10 @@ Apkat for Android mirrors the dashboard's data-minimisation model. These are har
 - Notification contents from other apps, or screen content (the accessibility service has `canRetrieveWindowContent=false` and ignores every event).
 - Files, photos, audio or video.
 - Location or location history.
-- Passwords or credentials of any kind. Authentication is Firebase Auth only.
+- Passwords or credentials of any kind. Authentication is silent Firebase Anonymous Auth only (from 1.0.2); the app has no login form and handles no passwords.
 
 **Shared with the organisation's dashboard**
-- Profile: name, email, phone (validated and length-limited).
+- Profile: name; optional email and phone (validated and length-limited).
 - Device identity: an app-generated UUID (never IMEI/serial), manufacturer, model, Android/app versions, FCM token, online presence.
 - Per-permission **status** (exactly what Android reports) and the user's **consent** choice, plus an append-only history of changes.
 - Optional, opt-in only: battery level/charging, storage totals, network type. Consent is written first; withdrawal immediately erases the data.
@@ -19,7 +19,7 @@ Apkat for Android mirrors the dashboard's data-minimisation model. These are har
 **Controls**
 - No permission is requested at startup. Each request follows an in-app explanation and uses the official Android API or Settings screen. Admin requests can never grant a permission or override consent; they only show the user a request they may decline.
 - Feature flags set by the admin (`featureEnabled`) are read-only to the app and never turn on a feature without both the OS permission and the user's consent.
-- In-app account deletion removes `users/{uid}` and `commands/{uid}` and then the Firebase Auth account.
+- In-app account deletion removes `users/{uid}` and `commands/{uid}` and then the anonymous Firebase Auth account, and starts a fresh anonymous session.
 - A transparent Activity history screen shows everything the device reported.
 
 **Engineering**

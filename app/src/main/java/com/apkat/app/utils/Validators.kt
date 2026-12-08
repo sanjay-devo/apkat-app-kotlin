@@ -46,10 +46,4 @@ object Validators {
 
     fun validateProfile(name: String, email: String, phone: String): ProfileErrors =
         ProfileErrors(validateName(name), validateEmail(email), validatePhone(phone))
-
-    fun validatePassword(raw: String): String? = when {
-        raw.length < 6 -> "Use at least 6 characters."
-        raw.length > 128 -> "Use 128 characters or fewer."
-        else -> null
-    }
 }
