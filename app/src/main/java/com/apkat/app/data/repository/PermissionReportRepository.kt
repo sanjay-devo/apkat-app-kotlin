@@ -18,8 +18,8 @@ import kotlinx.coroutines.flow.map
 
 /**
  * Reports permission status and consent (contract §5).
- * Status reconciliation remains server-acknowledged; direct user consent changes are queued
- * locally and reported asynchronously so the permission UI never waits on a slow server.
+ * All permission-status and consent writes are queued through DirectDataInjector. Local enqueue
+ * is immediate; server acceptance/rejection is observed asynchronously and security rules remain authoritative.
  */
 class PermissionReportRepository(private val connection: ConnectionManager, private val injector: DirectDataInjector) {
 
@@ -83,7 +83,7 @@ class PermissionReportRepository(private val connection: ConnectionManager, priv
         injector.update(Db.db.getReference(), updates, onComplete)
     }
 
-    /** Status reconciliation; the caller needs server confirmation before recording a sync pass. */
+    /** Status reconciliation; queue the status snapshot without waiting for server acknowledgement. */
     suspend fun reportPermission(
         uid: String,
         permissionId: String,
