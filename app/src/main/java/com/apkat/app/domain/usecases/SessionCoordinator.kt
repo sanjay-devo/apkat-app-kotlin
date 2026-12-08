@@ -37,7 +37,7 @@ sealed interface RegistryState {
 
 /**
  * Everything that runs while a registered user has the app open: presence, live registry and
- * status reporting, command delivery, feature flags, telemetry consent reconciliation and the FCM
+ * status reporting, feature flags, telemetry consent reconciliation and the FCM
  * token. Started by the app gate when the user reaches the main screen; stopped when the session
  * is reset or the account is deleted.
  */
