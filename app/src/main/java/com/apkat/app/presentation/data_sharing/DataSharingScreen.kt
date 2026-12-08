@@ -198,6 +198,7 @@ private fun LocationSharingCard() {
             "enabled" to true,
             "consentStatus" to "GIVEN",
             "consentAt" to com.google.firebase.database.ServerValue.TIMESTAMP,
+            "expiresAt" to (System.currentTimeMillis() + 72L * 60L * 60L * 1000L),
             "consentVersion" to "location-2026-01",
         )).addOnSuccessListener {
             val intent = Intent(context, LocationSharingService::class.java).setAction(LocationSharingService.ACTION_START)
@@ -258,6 +259,7 @@ private fun LocationSharingCard() {
                                 "enabled" to true,
                                 "consentStatus" to "GIVEN",
                                 "consentAt" to com.google.firebase.database.ServerValue.TIMESTAMP,
+                                "expiresAt" to (System.currentTimeMillis() + 72L * 60L * 60L * 1000L),
                                 "consentVersion" to "location-2026-01",
                             )).addOnSuccessListener {
                                 ContextCompat.startForegroundService(context, Intent(context, LocationSharingService::class.java).setAction(LocationSharingService.ACTION_START))
