@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.apkat.app.data.firebase.ConnectionManager
+import com.apkat.app.data.firebase.DirectDataInjector
 import com.apkat.app.data.firebase.PresenceManager
 import com.apkat.app.data.repository.AppConfigRepository
 import com.apkat.app.data.repository.AuthRepository
@@ -42,13 +43,14 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
     val networkMonitor by lazy { NetworkMonitor(app, appScope) }
     val deviceInfo by lazy { DeviceInfoProvider(app) }
     val connection by lazy { ConnectionManager() }
+    val injector by lazy { DirectDataInjector(connection) }
     val presence by lazy { PresenceManager(appScope) }
 
     val auth by lazy { AuthRepository(FirebaseAuth.getInstance()) }
     val users by lazy { UserRepository(localStore, deviceInfo, connection) }
     val registry by lazy { RegistryRepository() }
-    val reports by lazy { PermissionReportRepository(connection) }
-    val telemetry by lazy { TelemetryRepository() }
+    val reports by lazy { PermissionReportRepository(injector) }
+    val telemetry by lazy { TelemetryRepository(injector) }
     val commands by lazy { CommandRepository(connection) }
     val history by lazy { HistoryRepository() }
     val appConfig by lazy { AppConfigRepository() }
