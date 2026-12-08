@@ -1,26 +1,25 @@
-# AP KAT Android 1.0.5 (versionCode 6) — source release
+# AP KAT Android 1.0.5 (versionCode 6)
 
-This release contains source changes only. APK/AAB are intentionally not included; build them after CI and device verification.
+Signed with the existing release key (certificate SHA-256 24:00:47:D4:E8:67:AC:98:51:AF:56:77:09:FE:45:94:A8:35:C9:A2:23:43:61:0B:32:0D:8D:50:6D:B9:CA:25). Built from commit c5cc5ad. Not published to Play Store.
 
-## Firebase reliability
-- Terms acceptance, first profile creation and profile edits are queued to Realtime Database without holding onboarding/settings screens for a server acknowledgement.
-- Permission consent changes are queued locally and tracked asynchronously; permanent Firebase/Security Rules failures are surfaced to the UI.
-- The shared connection manager keeps Firebase online while tracked writes are pending, even if the app moves to the background.
-- Server-acknowledged background reconciliation remains awaited.
-- Profile creation writes immutable createdAt once; profile edits update mutable leaves only.
-- Duplicate onboarding writes are guarded while an operation is pending.
+## Included from upstream 1.0.5 source
+- Queued (non-blocking) Terms, profile and consent writes; locale-aware relative time; dashboard locale/timezone-aware formatters.
 
-## Global formatting
-- Android relative timestamps now use Android's locale-aware relative-time formatter.
-- Dashboard date/time/relative-time/number formatters accept explicit locale and timezone options while defaulting to the browser locale and timezone.
-- Database timestamps remain UTC epoch milliseconds; CSV export remains ISO 8601 UTC.
+## Bug fixes in this build
+- Returning user re-accepting Terms was routed to profile creation, which Security Rules reject (createdAt is write-once). Now goes straight to the app, and profile edits use update.
+- Write-rejection callbacks from a previous uid no longer land on the current screen; a rejection re-evaluates the gate.
+- Firebase connection: one lock for holder count and goOnline/goOffline; pending-write lease is capped at 120 s so the app can't stay online forever in background.
+- Settings: profile form stays editable while a save is queued; only the newest save updates the UI.
+- Permissions: success message no longer shown after a failed consent write.
+- Relative time: "Just now" under 60 s, small future clock skew (5 min) treated as now.
+- Dashboard (repo apkat-app-dashboard): invalid locale/timezone no longer crashes views, out-of-range timestamps handled, CSV export neutralises formula injection.
 
-## Compatibility
-- Existing Firebase project, root path, database schema and Security Rules are unchanged.
-- Existing anonymous device identity and admin authentication are preserved.
-- No APK/AAB was built or signed by this source-only change.
+## Verification (sandbox)
+- Unit tests 17/17 pass (AppErrorTest 4, ConnectionAndFormatTest 4, ContractTest 9).
+- lintDebug: 0 errors, 42 warnings (dependency/AGP version notices only).
+- assembleDebug, assembleRelease, bundleRelease: BUILD SUCCESSFUL.
+- apksigner (v2) and jarsigner verified; aapt2: com.apkat.app versionCode 6, versionName 1.0.5.
 
-## Verification
-- Android CI: unit tests, lint and debug compilation.
-- Dashboard CI: JavaScript syntax, unit tests, smoke tests and Firebase Realtime Database Security Rules emulator tests.
-- Real-device offline/reconnect, process-restart and Firebase production acknowledgement tests remain required before release.
+## Not verified
+- No real device or emulator: onboarding, permissions, offline replay, FCM and Stop All Sharing were not run on hardware.
+- Multilingual UI (Hindi/other strings) not included in this build.
