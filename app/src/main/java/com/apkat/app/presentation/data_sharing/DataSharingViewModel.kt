@@ -112,6 +112,11 @@ class DataSharingViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch {
             try {
                 c.dataSharing.setCategory(id, category, on, c.session.consent.value?.telemetryGranted)
+                if (category.isTelemetry) {
+                    val prefs = c.dataSharing.sharing.first()
+                    if (prefs.anyTelemetry && c.session.consent.value?.telemetryGranted == true) c.startTelemetrySharingService()
+                    else c.stopTelemetrySharingService()
+                }
                 _messages.send(if (on) "${category.title} sharing is on." else "${category.title} sharing stopped and its data was removed.")
             } catch (e: Exception) {
                 _messages.send("Couldn't change sharing: ${AppError.from(e).userMessage}")
@@ -128,6 +133,7 @@ class DataSharingViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch {
             try {
                 c.dataSharing.revokeAll(id, c.session.consent.value?.telemetryGranted)
+                c.stopTelemetrySharingService()
                 _messages.send("All optional sharing stopped. Shared data was erased.")
             } catch (e: Exception) {
                 _messages.send("Couldn't stop sharing: ${AppError.from(e).userMessage}")
