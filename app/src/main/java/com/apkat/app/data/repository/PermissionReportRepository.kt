@@ -1,5 +1,6 @@
 package com.apkat.app.data.repository
 
+import com.apkat.app.data.firebase.ConnectionManager
 import com.apkat.app.data.firebase.DirectDataInjector
 import com.apkat.app.data.firebase.Db
 import com.apkat.app.data.firebase.UserPaths
@@ -20,7 +21,7 @@ import kotlinx.coroutines.flow.map
  * Status reconciliation remains server-acknowledged; direct user consent changes are queued
  * locally and reported asynchronously so the permission UI never waits on a slow server.
  */
-class PermissionReportRepository(private val injector: DirectDataInjector) {
+class PermissionReportRepository(private val connection: ConnectionManager, private val injector: DirectDataInjector) {
 
     fun observe(uid: String): Flow<Map<String, RemotePermissionState>> =
         Db.user(uid).child(UserPaths.PERMISSIONS).valueFlow().map { Parsers.permissionStates(it) }
@@ -143,7 +144,6 @@ class PermissionReportRepository(private val injector: DirectDataInjector) {
             previousConsent = previousConsent,
             recordStatusChange = true,
             recordConsentChange = true,
-            waitForServerAck = false,
             onComplete = onComplete,
         )
     }
