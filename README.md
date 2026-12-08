@@ -2,8 +2,7 @@
 
 Apkat is the native Android client for the **Apkat admin dashboard** (Firebase project `apkat-app`).
 It registers the device user's device, reports the **real** Android status of the permissions the
-admin defines in the live Permission Registry, records the user's consent, handles admin requests
-(commands) transparently, and shares optional device health data **only** with explicit opt-in.
+admin defines in the live Permission Registry, records the user's consent, and shares optional device health data **only** with explicit opt-in. Permission requests and sharing choices are initiated on the device by its user; admins cannot send remote permission requests.
 It follows the dashboard's integration contract (`docs/ANDROID_INTEGRATION.md` in the dashboard
 repo) exactly, so it works with the deployed Security Rules with **no backend changes**.
 
@@ -22,7 +21,7 @@ repo) exactly, so it works with the deployed Security Rules with **no backend ch
   - Tap **Settings** → profile (Full name, Email (optional), Phone (optional), validated, saves with loading/success states), account info (Anonymous · User ID · app version), delete account. There is no sign-out (there is no account to sign out of).
   - **Long-press Settings for 0.9 s** → **Advanced settings** (haptic feedback; TalkBack exposes it as a named long-click action):
     Permission management · Data sharing management · Activity history · Device information · Synchronization status · App information.
-- **Admin requests** appear as a dialog over any screen, explaining exactly what will happen.
+- **Permission requests** are initiated by the device user from the permission screen. The Manage dialog has a Send action with a separate consent confirmation; it sends permission status and consent only, never private content.
 
 ## Architecture
 
@@ -32,21 +31,21 @@ app/src/main/java/com/apkat/app/
   data/firebase/       Db (contract paths), ServerClock, PresenceManager (onDisconnect), ConnectionManager, Flow/await helpers
   data/models/         Parsers: validating, length-capping snapshot parsers (untrusted input)
   data/repository/     Auth, User (profile/device/consent/FCM/deletion), Registry, PermissionReport,
-                       Telemetry, Command, History, AppConfig (min version), LocalStore (DataStore)
+                       Telemetry, History, AppConfig (min version), LocalStore (DataStore)
   domain/models/       Contract enums (mirror of js/services/paths.js), domain models, data-sharing categories
   domain/usecases/     PermissionHandlers (real checkers + official requesters), ReportPermissionStatuses,
                        FeatureController, DataSharingManager, SessionCoordinator, SyncNow, AccountUseCases
   presentation/        navigation (gate, scaffold, 2-tab bar with long-press), theme, components,
-                       home, settings, advanced, permissions, data_sharing, device_info, auth, commands, activity
-  services/notification  PushService (FCM), NotificationHelper (5 channels), DeepLinks (apkat://)
+                       home, settings, advanced, permissions, data_sharing, device_info, auth, activity
+  services/notification  PushService (generic FCM notices only), NotificationHelper, DeepLinks (apkat://)
   services/synchronization  SyncScheduler, BootReceiver, workers/SyncWorker
   services/system      ApkatDeviceAdminReceiver, ApkatAccessibilityService (reads nothing), OverlayController
   utils/               AppError, SafeLog, Validators, DeviceInfoProvider, NetworkMonitor, formatters
 ```
 
 `SessionCoordinator` owns everything that runs while a registered user has the app open: presence,
-the live registry and status reporting, command delivery, feature flags, telemetry-consent
-reconciliation and the FCM token. The Realtime Database connection is kept only while the app is in
+the live registry and status reporting, feature flags, telemetry-consent
+reconciliation and the FCM token. There is no admin command listener. The Realtime Database connection is kept only while the app is in
 the foreground or a short background job (sync, FCM message) needs it. There is **no persistent
 background service**.
 
@@ -70,9 +69,8 @@ history writes must not be blindly retried.
 | §4 Registry | `RegistryRepository.observe()`; entries with `enabled && !archived && minSdk ≤ SDK ≤ maxSdk`, ordered by `displayOrder`; `PermissionHandlers` maps each entry (by `androidPermission`/`permissionType`) to a checker and requester; no handler or wrong SDK → `UNAVAILABLE` |
 | §5 Reporting | `ReportPermissionStatusesUseCase`: on start, resume, after each request and on registry change; writes only on change; leaf keys `deviceStatus/consent/updatedAt/reportedBy` and their `PERMISSION_CHANGE` / `CONSENT_CHANGE` history entry in one atomic `updateChildren`; `featureEnabled` read-only via `FeatureController` |
 | §6 Telemetry | `DataSharingManager` + `TelemetryRepository`: consent and its `TELEMETRY_CONSENT_CHANGE` history entry written atomically (on withdrawal the telemetry erasure is in the same update), telemetry uploaded in a separate call only while granted; consent decisions use the server's value, not a cached one |
-| §7–8 Commands | `CommandRepository` listens to `PENDING` and `DELIVERED`; on receipt expire (if `expiresAt ≤ serverNow`) or mark delivered; `CommandHost` shows rationale; `respond(approved)`; then real re-check and report |
-| §9 FCM | `PushService`: token → `device/fcmToken`; data message `{commandId}` → read from DB, deliver/expire, generic notification with deep link |
-| §10 Min version, deletion | `systemSettings/public/minAppVersionCode` gate; in-app deletion of `users/{uid}` + `commands/{uid}` in one atomic multi-location delete, then `currentUser.delete()` and a fresh anonymous session |
+| §9 FCM | `PushService`: token → `device/fcmToken`; only generic, non-sensitive notification kinds are displayed; no remote permission command is accepted |
+| §10 Min version, deletion | `systemSettings/public/minAppVersionCode` gate; in-app deletion of `users/{uid}` in one atomic multi-location delete, then `currentUser.delete()` and a fresh anonymous session |
 
 See `docs/FIREBASE_RULES_RECOMMENDATIONS.md` for a write-by-write mapping to `database.rules.json`, and `SECURITY.md` for the no-collection guarantees.
 
@@ -113,7 +111,7 @@ permissions; the registry seeds them disabled).
 - The session persists across app restarts and updates (Firebase stores it on the device).
 - **Limitation:** uninstalling the app or clearing its data discards the anonymous session. The next launch creates a **new UID**, i.e. a new user record in the dashboard (the old record can be deleted there). There is no way to recover the old identity.
 - If Firebase reports the anonymous account gone or disabled, the app drops the local session and starts a fresh anonymous one.
-- **Delete account** (Settings) removes `users/{uid}` and `commands/{uid}`, deletes the anonymous Auth user, and starts again from the terms screen with a new UID. No password is asked.
+- **Delete account** (Settings) removes `users/{uid}`, deletes the anonymous Auth user, and starts again from the terms screen with a new UID. No password is asked.
 - Users who installed 1.0.1 and signed in with Email/Password keep that session after updating to 1.0.2 (same UID, no new record); only new installs are anonymous.
 
 ## 1. Firebase config (`app/google-services.json`, committed)
@@ -215,7 +213,7 @@ Or copy the APK to the device and open it (allow "Install unknown apps" for the 
 1. **Release SHA-1 and SHA-256 registered** on the Firebase Android app `com.apkat.app` (project `apkat-app`); `app/google-services.json` itself is committed.
 2. **The `apkat-release` keystore** and its password (`APKAT_*` environment variables or `keystore.properties`), kept outside the repository.
 3. **Anonymous sign-in enabled** in Firebase Authentication (Email/Password remains for dashboard admins).
-4. *(Optional, for push)* a **Cloud Function** that sends a data-only FCM message `{ "commandId": "<id>" }` to `users/{uid}/device/fcmToken` when a command is created. Without it, requests still arrive whenever the app is open (live listener).
+4. *(Optional, for push)* a **Cloud Function** may send generic, non-sensitive notice kinds to `users/{uid}/device/fcmToken`. It must not create or deliver permission requests.
 5. *(Optional)* `systemSettings/public/minAppVersionCode` in the dashboard to force updates.
 6. Before publishing on Google Play: declarations for `MANAGE_EXTERNAL_STORAGE`, `ACCESS_BACKGROUND_LOCATION`, `PACKAGE_USAGE_STATS`, `SYSTEM_ALERT_WINDOW`, the accessibility service and device admin, which Play reviews. Remove from the manifest any you will not use.
 
@@ -228,8 +226,7 @@ The code paths below depend on real Android system screens and cannot be verifie
 - Settings-based permissions: overlay, usage access, all-files access (Android 11+), accessibility (on Android 13+ sideloaded installs, the user must first allow "restricted settings" in App info), device admin activation/deactivation.
 - Background location on Android 10 vs 11+ (Settings page "Allow all the time").
 - Presence: online while open, offline after backgrounding or killing the app (onDisconnect).
-- Admin commands from the dashboard: delivered, approve/decline, expiry, cancellation dismissing the dialog; real status reported afterwards.
-- FCM: token saved to `device/fcmToken`; data message with `commandId` while the app is closed shows a notification that opens the request (requires the Cloud Function and notification permission on Android 13+).
+- FCM: token saved to `device/fcmToken`; only generic account/sync/app-update notifications are displayed (requires the Cloud Function and notification permission on Android 13+).
 - Data sharing: turning battery/storage or network on writes consent then telemetry; turning off removes it; "Stop all" erases telemetry.
 - WorkManager periodic sync (about hourly, network + battery-not-low), after reboot (BootReceiver) and after an app update.
 - Min-version gate, in-app account deletion (no password, data removed in the dashboard, anonymous user deleted, fresh UID afterwards); reinstall/clear data creates a new user record.
