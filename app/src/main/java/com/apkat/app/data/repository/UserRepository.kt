@@ -41,9 +41,10 @@ class UserRepository(
 
     /** One-shot read used by the start-up gate (terms accepted? profile present?). */
     suspend fun fetchGateInfo(uid: String): GateInfo = connection.withConnection {
-        val user = Db.user(uid)
-        val consent = Parsers.consent(user.child(UserPaths.CONSENT).get().awaitOrThrow())
-        val profile = Parsers.profile(user.child(UserPaths.PROFILE).get().awaitOrThrow())
+        // One consistent read replaces two sequential server round trips on the startup gate.
+        val snapshot = Db.user(uid).get().awaitOrThrow()
+        val consent = Parsers.consent(snapshot.child(UserPaths.CONSENT))
+        val profile = Parsers.profile(snapshot.child(UserPaths.PROFILE))
         GateInfo(
             termsAccepted = consent.termsAcceptedAt != null &&
                 consent.privacyPolicyVersion == BuildConfig.PRIVACY_POLICY_VERSION,
