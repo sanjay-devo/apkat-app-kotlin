@@ -10,7 +10,6 @@ import java.io.IOException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeoutException
 
 /** User-presentable errors. Messages never contain personal data or server internals. */
