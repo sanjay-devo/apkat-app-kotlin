@@ -8,8 +8,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!--
-        Permissions the Permission Registry can describe. Each one is requested ONLY when the
-        user activates the matching card or approves an admin request in the app, never at startup.
+        Permissions the Permission Registry can describe. Each one is requested ONLY after the
+        device user taps the matching permission card, never at startup or from an admin action.
         A registry entry whose permission is not declared here is reported as UNAVAILABLE.
         READ_SMS and READ_CALL_LOG are intentionally NOT declared (Google Play restricted
         permissions; the registry seeds them disabled). See README "Adding a permission".
@@ -63,7 +63,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- In-app deep links used by notifications: apkat://open/<section>, apkat://command/<id> -->
+            <!-- In-app deep links used by generic notices: apkat://open/<section> -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -71,7 +71,7 @@
             </intent-filter>
         </activity>
 
-        <!-- FCM: saves the token to device/fcmToken and handles { commandId } data messages. -->
+        <!-- FCM: saves the token to device/fcmToken and handles generic, non-sensitive notice kinds only. -->
         <service
             android:name=".services.notification.PushService"
             android:exported="false">
