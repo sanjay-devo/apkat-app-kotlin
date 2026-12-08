@@ -49,7 +49,7 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
     val registry by lazy { RegistryRepository() }
     val reports by lazy { PermissionReportRepository(connection) }
     val telemetry by lazy { TelemetryRepository() }
-    val commands by lazy { CommandRepository() }
+    val commands by lazy { CommandRepository(connection) }
     val history by lazy { HistoryRepository() }
     val appConfig by lazy { AppConfigRepository() }
 
