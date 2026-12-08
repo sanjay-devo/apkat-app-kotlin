@@ -70,7 +70,7 @@ fun SettingsScreen(container: AppContainer) {
                 SectionCard {
                     ProfileFields(
                         s.name, vm::setName, s.email, vm::setEmail, s.phone, vm::setPhone,
-                        showErrors = s.showErrors, enabled = s.save != SaveState.SAVING, onDone = vm::save,
+                        showErrors = s.showErrors, enabled = s.save != SaveState.SAVING && s.save != SaveState.QUEUED, onDone = vm::save,
                     )
                     s.saveError?.let { Spacer(Modifier.height(8.dp)); Banner(it, Tone.DANGER) }
                     Spacer(Modifier.height(12.dp))
@@ -80,12 +80,20 @@ fun SettingsScreen(container: AppContainer) {
                             loading = s.save == SaveState.SAVING,
                             enabled = s.dirty || s.save == SaveState.SAVING,
                         )
+                        if (s.save == SaveState.QUEUED) {
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                "Saved on this device · syncing…",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
                         if (s.save == SaveState.SAVED) {
                             Spacer(Modifier.width(12.dp))
                             Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = LocalStatusColors.current.success, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                "Saved", color = LocalStatusColors.current.success,
+                                "Synced", color = LocalStatusColors.current.success,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             )
                         }
