@@ -68,7 +68,7 @@ class ReportPermissionStatusesUseCase(
         Result(checks, writes, failures)
     }
 
-    /** Consent change from the user (GIVEN, DECLINED or WITHDRAWN). Writes only on change. */
+    /** Consent and any simultaneous OS status change are committed in one database update. */
     suspend fun reportConsent(
         uid: String,
         entry: RegistryEntry,
@@ -78,11 +78,17 @@ class ReportPermissionStatusesUseCase(
         if (remote?.consent == consent) return@withLock
         val check = handlers.check(entry, remote?.deviceStatus)
         val status = check.status.toDeviceStatus()
-        reports.reportConsent(uid, entry.permissionId, status, consent, remote?.consent)
-        if (remote?.deviceStatus != status) {
-            // The status changed too: record that transition as well, so history stays complete.
-            reports.reportPermission(uid, entry.permissionId, status, consent, remote?.deviceStatus)
-        }
+
+        // A single atomic write avoids saving consent successfully and then failing a second
+        // status/history write, which previously surfaced as a misleading error to the user.
+        reports.reportPermissionAndConsent(
+            uid = uid,
+            permissionId = entry.permissionId,
+            status = status,
+            consent = consent,
+            previousStatus = remote?.deviceStatus,
+            previousConsent = remote?.consent,
+        )
         recentlyWritten[entry.permissionId] = status to System.currentTimeMillis()
     }
 
