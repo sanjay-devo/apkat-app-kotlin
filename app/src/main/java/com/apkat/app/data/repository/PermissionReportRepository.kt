@@ -4,6 +4,7 @@ import com.apkat.app.data.firebase.ConnectionManager
 import com.apkat.app.data.firebase.DirectDataInjector
 import com.apkat.app.data.firebase.Db
 import com.apkat.app.data.firebase.UserPaths
+import com.apkat.app.data.firebase.awaitOrThrow
 import com.apkat.app.data.firebase.valueFlow
 import com.apkat.app.data.models.Parsers
 import com.apkat.app.domain.models.ConsentStatus
