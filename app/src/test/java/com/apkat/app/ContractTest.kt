@@ -1,5 +1,6 @@
 package com.apkat.app
 
+import com.apkat.app.data.firebase.ConnectionManager
 import com.apkat.app.domain.models.CommandStatus
 import com.apkat.app.domain.models.CommandType
 import com.apkat.app.domain.models.ConsentStatus
@@ -82,6 +83,23 @@ class ContractTest {
         assertEquals(setOf(DataSharingCategory.BATTERY_STORAGE, DataSharingCategory.NETWORK), optionalUploads.toSet())
         assertTrue(DataSharingCategory.CONTACTS.let { !it.uploadable })
         assertTrue(DataSharingCategory.FILES.let { !it.uploadable })
+    }
+
+    @Test
+    fun locationServiceKeepsRealtimeDatabaseOnlineAfterActivityBackgrounds() {
+        val calls = mutableListOf<String>()
+        val connection = ConnectionManager(
+            goOnline = { calls += "online" },
+            goOffline = { calls += "offline" },
+        )
+
+        connection.onForeground()
+        connection.setLocationSharingActive(true)
+        connection.onBackground()
+
+        assertEquals(listOf("online", "online"), calls)
+        connection.setLocationSharingActive(false)
+        assertEquals(listOf("online", "online", "offline"), calls)
     }
 
     @Test
