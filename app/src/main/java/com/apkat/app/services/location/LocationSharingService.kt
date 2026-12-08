@@ -19,7 +19,11 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.ServerValue
+import com.google.firebase.database.ValueEventListener
+import android.util.Log
 
 /**
  * User-consented location sharing. Started only from the visible app after the user agrees.
@@ -28,6 +32,9 @@ import com.google.firebase.database.ServerValue
 class LocationSharingService : Service() {
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
     private var callback: LocationCallback? = null
+    private var consentListener: ValueEventListener? = null
+    @Volatile private var consentVerified = false
+    private var activeUid: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -48,45 +55,79 @@ class LocationSharingService : Service() {
             return START_NOT_STICKY
         }
         startForeground(NOTIFICATION_ID, notification())
-        if (callback != null) return START_STICKY
+        if (callback != null || consentListener != null) return START_STICKY
 
+        // Android permission and actual location-sharing consent are separate choices.
+        activeUid = uid
+        val sharingRef = Db.user(uid).child("locationSharing")
+        consentListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val allowed = snapshot.child("enabled").getValue(Boolean::class.java) == true &&
+                    snapshot.child("consentStatus").getValue(String::class.java) == "GIVEN"
+                consentVerified = allowed
+                if (!allowed) {
+                    stopLocationUpdates()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                } else {
+                    startLocationUpdates(uid)
+                }
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                Log.e(TAG, "Unable to verify location-sharing consent: ${error.code}")
+                stopLocationUpdates()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }.also { sharingRef.addValueEventListener(it) }
+        return START_STICKY
+    }
+
+    private fun startLocationUpdates(uid: String) {
+        if (!consentVerified || callback != null) return
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, UPDATE_INTERVAL_MS)
             .setMinUpdateIntervalMillis(UPDATE_INTERVAL_MS)
             .setMaxUpdateDelayMillis(UPDATE_INTERVAL_MS)
             .build()
         callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
-                val location = result.lastLocation ?: return
-                val currentUid = FirebaseAuth.getInstance().currentUser?.uid
-                if (currentUid.isNullOrBlank()) {
+                if (!consentVerified || FirebaseAuth.getInstance().currentUser?.uid != uid) {
                     stopLocationUpdates()
                     stopSelf()
                     return
                 }
+                val location = result.lastLocation ?: return
                 val payload = mapOf(
-                    "enabled" to true,
                     "latitude" to location.latitude,
                     "longitude" to location.longitude,
                     "accuracyMeters" to location.accuracy.toDouble(),
                     "updatedAt" to ServerValue.TIMESTAMP,
                     "provider" to "fused",
                 )
-                Db.user(currentUid).child("locationSharing").updateChildren(payload)
+                Db.user(uid).child("locationSharing").updateChildren(payload)
+                    .addOnFailureListener { error -> Log.e(TAG, "Location upload failed: ${error.message}") }
+                    .addOnSuccessListener { Log.d(TAG, "Location update uploaded") }
             }
         }
         try {
             fused.requestLocationUpdates(request, callback!!, mainLooper)
-        } catch (_: SecurityException) {
+        } catch (error: SecurityException) {
+            Log.e(TAG, "Location permission was revoked", error)
             stopLocationUpdates()
             stopSelf()
-            return START_NOT_STICKY
         }
-        return START_STICKY
     }
 
     private fun stopLocationUpdates() {
+        consentVerified = false
         callback?.let { fused.removeLocationUpdates(it) }
         callback = null
+        val uid = activeUid
+        val listener = consentListener
+        if (uid != null && listener != null) Db.user(uid).child("locationSharing").removeEventListener(listener)
+        consentListener = null
+        activeUid = null
     }
 
     private fun createChannel() {
