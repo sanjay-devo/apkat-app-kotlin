@@ -89,7 +89,17 @@ class CommandsViewModel(private val c: AppContainer) : ViewModel() {
         _current.value = ui.copy(busy = true, error = null)
         viewModelScope.launch {
             try {
-                c.session.respondToCommand(ui.command, approved)
+                c.session.respondToCommand(ui.command, approved) { syncError ->
+                    val message = if (syncError == null) {
+                        "Response synced successfully."
+                    } else {
+                        "Couldn't sync response: ${syncError.userMessage}"
+                    }
+                    _events.trySend(CommandEvent.Message(message))
+                }
+                // The response is now queued in Firebase's local persistent cache. Do not
+                // keep the organisation request dialog open while the server acknowledges it.
+                _events.send(CommandEvent.Message("Saved locally. Syncing with your organisation."))
                 val entry = ui.entry
                 if (ui.command.type == CommandType.REQUEST_PERMISSION && entry != null && !ui.unavailable) {
                     if (approved) {
