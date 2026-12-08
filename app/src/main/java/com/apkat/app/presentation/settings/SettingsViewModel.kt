@@ -82,7 +82,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(save = SaveState.SAVING, saveError = null, showErrors = true) }
         viewModelScope.launch {
             try {
-                container.users.saveProfile(uid, s.name, s.email, s.phone)
+                container.users.updateProfile(uid, s.name, s.email, s.phone) { error ->
+                    if (error != null) {
+                        _state.update { it.copy(save = SaveState.IDLE, saveError = "Profile couldn't sync: ${error.userMessage}") }
+                    }
+                }
                 _state.update { it.copy(save = SaveState.SAVED, dirty = false) }
                 delay(2_500)
                 _state.update { if (it.save == SaveState.SAVED) it.copy(save = SaveState.IDLE) else it }
