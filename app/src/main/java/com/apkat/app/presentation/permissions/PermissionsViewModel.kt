@@ -144,14 +144,18 @@ class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
         _dialog.value = null
         viewModelScope.launch {
             setConsentQuietly(item.entry.permissionId, consent)
-            if (consent == ConsentStatus.WITHDRAWN) _messages.send("Consent withdrawn. The feature is off. You can also turn the permission off.")
-            else _messages.send("Consent given.")
+            if (consent == ConsentStatus.WITHDRAWN) _messages.send("Choice saved on this device. Syncing withdrawal; the feature is off.")
+            else _messages.send("Choice saved on this device. Syncing with your organisation.")
         }
     }
 
     private suspend fun setConsentQuietly(permissionId: String, consent: ConsentStatus) {
         try {
-            actions.setConsent(permissionId, consent)
+            actions.setConsent(permissionId, consent) { error ->
+                if (error != null) {
+                    _messages.trySend("Couldn't sync your choice: ${error.userMessage}")
+                }
+            }
         } catch (e: Exception) {
             _messages.send("Couldn't save your choice: ${AppError.from(e).userMessage}")
         }
