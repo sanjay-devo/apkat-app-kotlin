@@ -57,12 +57,6 @@ class UserRepository(
 
     /** Queues terms consent locally immediately; the callback reports the eventual server result. */
     fun acceptTerms(uid: String, onComplete: (AppError?) -> Unit = {}) {
-        val task = Db.user(uid).child(UserPaths.CONSENT).updateChildren(
-            mapOf(
-                "termsAcceptedAt" to ServerValue.TIMESTAMP,
-                "privacyPolicyVersion" to BuildConfig.PRIVACY_POLICY_VERSION,
-            )
-        )
         injector.update(Db.user(uid).child(UserPaths.CONSENT), mapOf(
             "termsAcceptedAt" to ServerValue.TIMESTAMP,
             "privacyPolicyVersion" to BuildConfig.PRIVACY_POLICY_VERSION,
@@ -96,7 +90,7 @@ class UserRepository(
         phone: String?,
         onComplete: (AppError?) -> Unit = {},
     ) {
-        connection.trackWrite(Db.user(uid).updateChildren(profileUpdate(name, email, phone)), onComplete)
+        injector.update(Db.user(uid), profileUpdate(name, email, phone), onComplete)
     }
 
     private fun profileUpdate(name: String, email: String?, phone: String?): Map<String, Any?> =
