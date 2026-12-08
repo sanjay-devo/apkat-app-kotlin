@@ -1,5 +1,6 @@
 package com.apkat.app.data.repository
 
+import com.apkat.app.data.firebase.ConnectionManager
 import com.apkat.app.data.firebase.Db
 import com.apkat.app.data.firebase.UserPaths
 import com.apkat.app.data.firebase.awaitOrThrow
@@ -10,24 +11,24 @@ import com.apkat.app.domain.models.Contract
 import com.apkat.app.domain.models.DeviceStatus
 import com.apkat.app.domain.models.HistoryType
 import com.apkat.app.domain.models.RemotePermissionState
+import com.apkat.app.utils.AppError
 import com.google.firebase.database.ServerValue
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 /**
  * Reports permission status and consent (contract §5).
- *
- * Each state change and its audit history are committed in one Realtime Database
- * multi-location update. This prevents a successful state write followed by a failed
- * history write from being presented as a failed user action.
+ * Status reconciliation remains server-acknowledged; direct user consent changes are queued
+ * locally and reported asynchronously so the permission UI never waits on a slow server.
  */
-class PermissionReportRepository {
+class PermissionReportRepository(private val connection: ConnectionManager) {
 
     fun observe(uid: String): Flow<Map<String, RemotePermissionState>> =
         Db.user(uid).child(UserPaths.PERMISSIONS).valueFlow().map { Parsers.permissionStates(it) }
 
-    suspend fun fetch(uid: String): Map<String, RemotePermissionState> =
+    suspend fun fetch(uid: String): Map<String, RemotePermissionState> = connection.withConnection {
         Parsers.permissionStates(Db.user(uid).child(UserPaths.PERMISSIONS).get().awaitOrThrow())
+    }
 
     private suspend fun writeState(
         uid: String,
@@ -38,6 +39,8 @@ class PermissionReportRepository {
         previousConsent: ConsentStatus?,
         recordStatusChange: Boolean,
         recordConsentChange: Boolean,
+        waitForServerAck: Boolean,
+        onComplete: (AppError?) -> Unit = {},
     ) {
         require(Contract.PERMISSION_ID_PATTERN.matches(permissionId)) {
             "Invalid permission identifier"
@@ -78,11 +81,16 @@ class PermissionReportRepository {
             )
         }
 
-        // One server-acknowledged atomic write: either state and history both commit or neither does.
-        Db.db.getReference().updateChildren(updates).awaitOrThrow()
+        val task = Db.db.getReference().updateChildren(updates)
+        if (waitForServerAck) {
+            connection.withConnection { task.awaitOrThrow() }
+            onComplete(null)
+        } else {
+            connection.trackWrite(task, onComplete)
+        }
     }
 
-    /** Status report; status and its history are written atomically. */
+    /** Status reconciliation; the caller needs server confirmation before recording a sync pass. */
     suspend fun reportPermission(
         uid: String,
         permissionId: String,
@@ -99,16 +107,18 @@ class PermissionReportRepository {
             previousConsent = null,
             recordStatusChange = true,
             recordConsentChange = false,
+            waitForServerAck = true,
         )
     }
 
-    /** Consent report; consent and its history are written atomically. */
+    /** Consent action from the user: local queue immediately, server result arrives asynchronously. */
     suspend fun reportConsent(
         uid: String,
         permissionId: String,
         status: DeviceStatus,
         consent: ConsentStatus,
         previousConsent: ConsentStatus?,
+        onComplete: (AppError?) -> Unit = {},
     ) {
         writeState(
             uid = uid,
@@ -119,6 +129,8 @@ class PermissionReportRepository {
             previousConsent = previousConsent,
             recordStatusChange = false,
             recordConsentChange = true,
+            waitForServerAck = false,
+            onComplete = onComplete,
         )
     }
 
@@ -130,6 +142,7 @@ class PermissionReportRepository {
         consent: ConsentStatus,
         previousStatus: DeviceStatus?,
         previousConsent: ConsentStatus?,
+        onComplete: (AppError?) -> Unit = {},
     ) {
         writeState(
             uid = uid,
@@ -140,6 +153,8 @@ class PermissionReportRepository {
             previousConsent = previousConsent,
             recordStatusChange = true,
             recordConsentChange = true,
+            waitForServerAck = false,
+            onComplete = onComplete,
         )
     }
 }
