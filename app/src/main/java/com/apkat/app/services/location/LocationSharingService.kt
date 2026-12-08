@@ -162,5 +162,6 @@ class LocationSharingService : Service() {
         const val UPDATE_INTERVAL_MS = 5_000L
         private const val CHANNEL_ID = "apkat_location_sharing"
         private const val NOTIFICATION_ID = 5107
+        private const val TAG = "LocationSharing"
     }
 }
