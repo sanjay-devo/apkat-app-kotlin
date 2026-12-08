@@ -176,7 +176,7 @@ class LocationSharingService : Service() {
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_apkat)
             .setContentTitle("Location sharing is active")
-            .setContentText("Your location is being updated approximately every 5 seconds. Open Apkat to stop.")
+            .setContentText("Your location is being updated approximately every 10 seconds. Open Apkat to stop.")
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -194,7 +194,7 @@ class LocationSharingService : Service() {
     companion object {
         const val ACTION_START = "com.apkat.app.location.START"
         const val ACTION_STOP = "com.apkat.app.location.STOP"
-        const val UPDATE_INTERVAL_MS = 5_000L
+        const val UPDATE_INTERVAL_MS = 10_000L
         private const val CHANNEL_ID = "apkat_location_sharing"
         private const val NOTIFICATION_ID = 5107
         private const val TAG = "LocationSharing"
