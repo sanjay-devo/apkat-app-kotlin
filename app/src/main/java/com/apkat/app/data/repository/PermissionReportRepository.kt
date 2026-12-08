@@ -1,9 +1,8 @@
 package com.apkat.app.data.repository
 
-import com.apkat.app.data.firebase.ConnectionManager
+import com.apkat.app.data.firebase.DirectDataInjector
 import com.apkat.app.data.firebase.Db
 import com.apkat.app.data.firebase.UserPaths
-import com.apkat.app.data.firebase.awaitOrThrow
 import com.apkat.app.data.firebase.valueFlow
 import com.apkat.app.data.models.Parsers
 import com.apkat.app.domain.models.ConsentStatus
@@ -21,7 +20,7 @@ import kotlinx.coroutines.flow.map
  * Status reconciliation remains server-acknowledged; direct user consent changes are queued
  * locally and reported asynchronously so the permission UI never waits on a slow server.
  */
-class PermissionReportRepository(private val connection: ConnectionManager) {
+class PermissionReportRepository(private val injector: DirectDataInjector) {
 
     fun observe(uid: String): Flow<Map<String, RemotePermissionState>> =
         Db.user(uid).child(UserPaths.PERMISSIONS).valueFlow().map { Parsers.permissionStates(it) }
@@ -39,7 +38,6 @@ class PermissionReportRepository(private val connection: ConnectionManager) {
         previousConsent: ConsentStatus?,
         recordStatusChange: Boolean,
         recordConsentChange: Boolean,
-        waitForServerAck: Boolean,
         onComplete: (AppError?) -> Unit = {},
     ) {
         require(Contract.PERMISSION_ID_PATTERN.matches(permissionId)) {
@@ -81,13 +79,7 @@ class PermissionReportRepository(private val connection: ConnectionManager) {
             )
         }
 
-        val task = Db.db.getReference().updateChildren(updates)
-        if (waitForServerAck) {
-            connection.withConnection { task.awaitOrThrow() }
-            onComplete(null)
-        } else {
-            connection.trackWrite(task, onComplete)
-        }
+        injector.update(Db.db.getReference(), updates, onComplete)
     }
 
     /** Status reconciliation; the caller needs server confirmation before recording a sync pass. */
@@ -107,7 +99,6 @@ class PermissionReportRepository(private val connection: ConnectionManager) {
             previousConsent = null,
             recordStatusChange = true,
             recordConsentChange = false,
-            waitForServerAck = true,
         )
     }
 
@@ -129,7 +120,6 @@ class PermissionReportRepository(private val connection: ConnectionManager) {
             previousConsent = previousConsent,
             recordStatusChange = false,
             recordConsentChange = true,
-            waitForServerAck = false,
             onComplete = onComplete,
         )
     }
