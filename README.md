@@ -50,6 +50,15 @@ reconciliation and the FCM token. The Realtime Database connection is kept only 
 the foreground or a short background job (sync, FCM message) needs it. There is **no persistent
 background service**.
 
+## Firebase reliability (1.0.4)
+
+Realtime Database disk persistence is enabled before the app creates its first database reference.
+Offline writes are retained and replayed after reconnection, including after the app process is
+restarted. A slow server acknowledgement is not proof that a write was rejected: the app now waits
+up to 30 seconds and tells the user that a timed-out change may still be syncing. Users should
+reopen/refresh the relevant screen and verify its state before repeating an action; non-idempotent
+history writes must not be blindly retried.
+
 ## How the contract maps to the dashboard
 
 | Contract section | Implementation |
