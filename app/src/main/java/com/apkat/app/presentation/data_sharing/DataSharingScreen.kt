@@ -211,7 +211,7 @@ private fun LocationSharingCard() {
         Text("Live location sharing", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
         Text(
-            "When you agree, Apkat sends your device's latitude, longitude, accuracy and update time to your organisation's admin dashboard approximately every 5 seconds. Sharing continues with a visible notification until you stop it.",
+            "When you agree, Apkat sends your device's latitude, longitude, accuracy and update time to your organisation's admin dashboard approximately every 10 seconds. Sharing continues with a visible notification until you stop it.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -247,7 +247,7 @@ private fun LocationSharingCard() {
         AlertDialog(
             onDismissRequest = { showAgree = false },
             title = { Text("Agree to live location sharing?") },
-            text = { Text("Your live latitude and longitude, accuracy and timestamp will be visible to authorised organisation administrators. Updates are targeted at every 5 seconds while the foreground location service is running. A persistent notification will be shown. You can stop sharing at any time; stopping also deletes the latest saved coordinates.") },
+            text = { Text("Your live latitude and longitude, accuracy and timestamp will be visible to authorised organisation administrators. Updates are targeted at every 10 seconds while the foreground location service is running. A persistent notification will be shown. You can stop sharing at any time; stopping also deletes the latest saved coordinates.") },
             confirmButton = {
                 TextButton(onClick = {
                     showAgree = false
