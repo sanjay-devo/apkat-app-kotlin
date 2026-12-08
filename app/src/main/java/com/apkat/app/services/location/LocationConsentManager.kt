@@ -9,14 +9,37 @@ import com.apkat.app.data.firebase.Db
 import com.google.firebase.database.ServerValue
 
 /**
- * Starts location sharing only after explicit device-user consent.
+ * Starts and stops location sharing after explicit device-user consent.
  *
- * The Realtime Database SDK applies writes to its local cache immediately and queues them
- * for synchronization (disk persistence is enabled in Db). Do not gate a user action on
- * a separate .info/serverTimeOffset read; that read is unnecessary for a direct consent write.
+ * Direct-write model: the consent is written straight to the Realtime Database (applied to the
+ * local cache at once and queued for sync by disk persistence). Nothing here waits for, or
+ * depends on, a server response. The consent is also kept locally, so the foreground service
+ * keeps running and keeps writing location updates even while the server is slow or offline.
  */
 object LocationConsentManager {
     private const val CONSENT_DURATION_MS = 72L * 60L * 60L * 1000L
+    private const val PREFS = "apkat_location_consent"
+    private const val KEY_UID = "uid"
+    private const val KEY_EXPIRES_AT = "expiresAt"
+    private const val KEY_GIVEN_AT = "givenAt"
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Local consent for [uid], or null when not given, withdrawn or expired. Returns its expiry. */
+    fun localConsentExpiry(context: Context, uid: String): Long? {
+        val p = prefs(context)
+        if (p.getString(KEY_UID, null) != uid) return null
+        val expiresAt = p.getLong(KEY_EXPIRES_AT, 0L)
+        return if (expiresAt > System.currentTimeMillis()) expiresAt else null
+    }
+
+    /** When the current local consent was given (0 when none). */
+    fun localConsentGivenAt(context: Context): Long = prefs(context).getLong(KEY_GIVEN_AT, 0L)
+
+    fun clearLocalConsent(context: Context) {
+        prefs(context).edit().clear().apply()
+    }
 
     fun start(context: Context, uid: String, onComplete: (Boolean, String) -> Unit) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -24,32 +47,58 @@ object LocationConsentManager {
             return
         }
 
-        val serverIndependentExpiry = System.currentTimeMillis() + CONSENT_DURATION_MS
-        val ref = Db.user(uid).child("locationSharing")
-        val updates = mapOf(
-            "enabled" to true,
-            "consentStatus" to "GIVEN",
-            "consentAt" to ServerValue.TIMESTAMP,
-            "expiresAt" to serverIndependentExpiry,
-            "consentVersion" to "location-2026-01",
-        )
+        val now = System.currentTimeMillis()
+        val expiresAt = now + CONSENT_DURATION_MS
+        prefs(context).edit()
+            .putString(KEY_UID, uid)
+            .putLong(KEY_EXPIRES_AT, expiresAt)
+            .putLong(KEY_GIVEN_AT, now)
+            .apply()
 
-        // Queue the consent write directly. RTDB local persistence keeps it pending offline;
-        // there is no preliminary server-time read and no UI wait for a server-time response.
-        ref.updateChildren(updates)
-            .addOnFailureListener { error ->
-                onComplete(false, "Firebase could not queue location consent: ${error.message ?: "check database rules and connection"}")
-            }
+        // Direct database write; no wait for a server response.
+        Db.user(uid).child("locationSharing").updateChildren(
+            mapOf(
+                "enabled" to true,
+                "consentStatus" to "GIVEN",
+                "consentAt" to ServerValue.TIMESTAMP,
+                "expiresAt" to expiresAt,
+                "consentVersion" to "location-2026-01",
+            )
+        )
 
         try {
             val intent = Intent(context, LocationSharingService::class.java)
                 .setAction(LocationSharingService.ACTION_START)
             ContextCompat.startForegroundService(context, intent)
-            onComplete(true, "Location consent queued for sync. Location sharing will start when the database is available.")
+            onComplete(true, "Location sharing started. Updates are written directly to the database.")
         } catch (error: Exception) {
-            // Revoke locally as well; RTDB will synchronize this update when connectivity returns.
-            ref.updateChildren(mapOf("enabled" to false, "consentStatus" to "WITHDRAWN"))
+            stop(context, uid)
             onComplete(false, "Could not start location service: ${error.message ?: "unknown error"}")
+        }
+    }
+
+    /** Stops the service and writes the withdrawal directly, without waiting for the server. */
+    fun stop(context: Context, uid: String?) {
+        clearLocalConsent(context)
+        try {
+            context.startService(
+                Intent(context, LocationSharingService::class.java).setAction(LocationSharingService.ACTION_STOP)
+            )
+        } catch (_: Exception) {
+            context.stopService(Intent(context, LocationSharingService::class.java))
+        }
+        if (uid != null) {
+            Db.user(uid).child("locationSharing").updateChildren(
+                mapOf(
+                    "enabled" to false,
+                    "consentStatus" to "WITHDRAWN",
+                    "latitude" to null,
+                    "longitude" to null,
+                    "accuracyMeters" to null,
+                    "provider" to null,
+                    "updatedAt" to ServerValue.TIMESTAMP,
+                )
+            )
         }
     }
 }

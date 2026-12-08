@@ -63,45 +63,46 @@ class LocationSharingService : Service() {
         if (callback != null || consentListener != null) return START_STICKY
 
         // Android permission and actual location-sharing consent are separate choices.
+        // Consent is read from the local record written by LocationConsentManager, so the service
+        // starts and keeps writing updates without waiting for any server response.
+        val localExpiry = LocationConsentManager.localConsentExpiry(this, uid)
+        if (localExpiry == null) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         activeUid = uid
+        consentExpiresAt = localExpiry
+        consentVerified = true
+        startLocationUpdates(uid)
+
+        // The database is watched only for an explicit withdrawal made elsewhere (dashboard or
+        // another screen) after this consent was given. A missing node, a slow server or a write
+        // the server has not accepted yet never stops sharing.
+        val givenAt = LocationConsentManager.localConsentGivenAt(this)
         val sharingRef = Db.user(uid).child("locationSharing")
         consentListener = object : ValueEventListener {
+            private var sawGiven = false
             override fun onDataChange(snapshot: DataSnapshot) {
-                val expiresAt = snapshot.child("expiresAt").getValue(Long::class.java) ?: 0L
-                val allowed = snapshot.child("enabled").getValue(Boolean::class.java) == true &&
-                    snapshot.child("consentStatus").getValue(String::class.java) == "GIVEN" &&
-                    expiresAt > System.currentTimeMillis()
-                consentExpiresAt = expiresAt
-                consentVerified = allowed
-                if (!allowed) {
-                    // Expired consent is treated exactly like withdrawal; no background refresh.
-                    if (snapshot.child("enabled").getValue(Boolean::class.java) == true &&
-                        snapshot.child("consentStatus").getValue(String::class.java) == "GIVEN" &&
-                        expiresAt > 0L
-                    ) {
-                        sharingRef.updateChildren(mapOf(
-                            "enabled" to false,
-                            "consentStatus" to "WITHDRAWN",
-                            "latitude" to null,
-                            "longitude" to null,
-                            "accuracyMeters" to null,
-                            "provider" to null,
-                            "updatedAt" to ServerValue.TIMESTAMP,
-                        ))
-                    }
+                val status = snapshot.child("consentStatus").getValue(String::class.java)
+                val enabled = snapshot.child("enabled").getValue(Boolean::class.java)
+                if (enabled == true && status == "GIVEN") {
+                    sawGiven = true
+                    return
+                }
+                val withdrawn = enabled == false && status == "WITHDRAWN"
+                val withdrawnAt = snapshot.child("updatedAt").getValue(Long::class.java) ?: 0L
+                if (withdrawn && (sawGiven || withdrawnAt > givenAt)) {
+                    LocationConsentManager.clearLocalConsent(this@LocationSharingService)
                     stopLocationUpdates()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
-                } else {
-                    startLocationUpdates(uid)
                 }
             }
 
             override fun onCancelled(error: DatabaseError) {
-                Log.e(TAG, "Unable to verify location-sharing consent: ${error.code}")
-                stopLocationUpdates()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                // A read problem is not a withdrawal: keep sharing on the local consent.
+                Log.w(TAG, "Location-sharing consent listener cancelled: ${error.code}")
             }
         }.also { sharingRef.addValueEventListener(it) }
         return START_STICKY
@@ -118,7 +119,10 @@ class LocationSharingService : Service() {
                 if (!consentVerified || consentExpiresAt <= System.currentTimeMillis() ||
                     FirebaseAuth.getInstance().currentUser?.uid != uid
                 ) {
+                    // Expired consent is treated exactly like withdrawal; no background refresh.
+                    LocationConsentManager.stop(this@LocationSharingService, uid)
                     stopLocationUpdates()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     return
                 }
@@ -130,9 +134,9 @@ class LocationSharingService : Service() {
                     "updatedAt" to ServerValue.TIMESTAMP,
                     "provider" to "fused",
                 )
+                // Direct write every update; the result is only logged, never awaited.
                 Db.user(uid).child("locationSharing").updateChildren(payload)
-                    .addOnFailureListener { error -> Log.e(TAG, "Location upload failed: ${error.message}") }
-                    .addOnSuccessListener { Log.d(TAG, "Location update uploaded") }
+                    .addOnFailureListener { error -> Log.e(TAG, "Location upload rejected: ${error.message}") }
             }
         }
         try {

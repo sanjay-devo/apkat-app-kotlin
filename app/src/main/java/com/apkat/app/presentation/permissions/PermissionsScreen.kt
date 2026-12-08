@@ -101,12 +101,24 @@ fun PermissionsScreen(container: AppContainer, onBack: () -> Unit) {
                     if (uid == null) {
                         vm.message("Sign in again before sharing live location.")
                     } else {
-                        LocationConsentManager.start(context, uid) { _, message -> vm.message(message) }
+                        LocationConsentManager.start(context, uid) { success, message ->
+                            if (!success) vm.message(message)
+                        }
                     }
                 }
             },
-            onWithdraw = { vm.setConsent(d.item, ConsentStatus.WITHDRAWN) },
-            onRevoke = { vm.revoke(d.item) },
+            onWithdraw = {
+                vm.setConsent(d.item, ConsentStatus.WITHDRAWN)
+                if (d.item.entry.permissionId == "fine_location") {
+                    LocationConsentManager.stop(context, FirebaseAuth.getInstance().currentUser?.uid)
+                }
+            },
+            onRevoke = {
+                vm.revoke(d.item)
+                if (d.item.entry.permissionId == "fine_location") {
+                    LocationConsentManager.stop(context, FirebaseAuth.getInstance().currentUser?.uid)
+                }
+            },
             onPreview = { vm.previewOverlay(d.item) },
         )
         null -> Unit

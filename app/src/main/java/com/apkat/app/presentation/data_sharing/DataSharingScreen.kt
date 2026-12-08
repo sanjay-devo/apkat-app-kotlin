@@ -215,19 +215,8 @@ private fun LocationSharingCard() {
             SecondaryButton(
                 "Stop sharing and delete latest location",
                 onClick = {
-                    if (uid != null) {
-                        context.stopService(Intent(context, LocationSharingService::class.java))
-                        Db.user(uid).child("locationSharing").updateChildren(mapOf(
-                            "enabled" to false,
-                            "consentStatus" to "WITHDRAWN",
-                            "updatedAt" to com.google.firebase.database.ServerValue.TIMESTAMP,
-                            "latitude" to null,
-                            "longitude" to null,
-                            "accuracyMeters" to null,
-                            "updatedAt" to null,
-                            "provider" to null,
-                        ))
-                    }
+                    LocationConsentManager.stop(context, uid)
+                    enabled = false
                 },
                 modifier = Modifier.fillMaxWidth(),
             )

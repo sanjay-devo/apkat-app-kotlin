@@ -5,7 +5,6 @@ import com.apkat.app.data.repository.TelemetryRepository
 import com.apkat.app.domain.models.DataSharingCategory
 import com.apkat.app.domain.models.SharingPrefs
 import com.apkat.app.utils.DeviceInfoProvider
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -32,8 +31,7 @@ class DataSharingManager(
             val current = localStore.sharing.first()
             if (current.isOn(category) == on) return@withLock
             val next = current.with(category, on, System.currentTimeMillis())
-            // The cached session value can be stale or not loaded yet; decide on the server's value
-            // so consent is neither written twice nor left granted. Falls back to the cache offline.
+            // Decide on the live-listener value; the write itself goes straight to the database.
             val serverGranted = serverConsentOr(uid, offlineDefault = remoteGranted)
             val wasGranted = serverGranted == true
             when {
@@ -50,7 +48,7 @@ class DataSharingManager(
 
     /** Revokes every optional category at once (the "Stop all sharing" action). */
     suspend fun revokeAll(uid: String, remoteGranted: Boolean?) = mutex.withLock {
-        // Read the server's consent: a stale or unloaded cache must never leave consent granted.
+        // Unknown consent is treated as granted so a withdrawal is always written.
         val serverGranted = serverConsentOr(uid, offlineDefault = remoteGranted ?: true)
         if (serverGranted == true) telemetry.setTelemetryConsent(uid, false, true)
         else telemetry.deleteTelemetry(uid)
@@ -59,16 +57,11 @@ class DataSharingManager(
     }
 
     /**
-     * The server's telemetry consent. When it can't be read (offline), [offlineDefault] is used:
-     * Stop all sharing passes "granted" when unknown, so a withdrawal is always written.
+     * The telemetry consent as last seen by the live listener. Direct-write model: no one-shot
+     * server read and no wait for a server response before writing the user's choice.
      */
-    private suspend fun serverConsentOr(uid: String, offlineDefault: Boolean?): Boolean? = try {
-        telemetry.fetchTelemetryConsent(uid)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        offlineDefault
-    }
+    @Suppress("UNUSED_PARAMETER")
+    private fun serverConsentOr(uid: String, offlineDefault: Boolean?): Boolean? = offlineDefault
 
     /** Uploads telemetry only while consent is granted remotely and at least one category is on. */
     suspend fun reportIfConsented(uid: String, remoteGranted: Boolean?): Boolean {

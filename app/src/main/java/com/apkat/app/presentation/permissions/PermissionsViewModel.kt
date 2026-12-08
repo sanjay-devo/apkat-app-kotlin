@@ -145,8 +145,8 @@ class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
         _dialog.value = null
         viewModelScope.launch {
             if (!setConsentQuietly(item.entry.permissionId, consent)) return@launch
-            if (consent == ConsentStatus.WITHDRAWN) _messages.send("Choice saved on this device. Syncing withdrawal; the feature is off.")
-            else _messages.send("Choice saved on this device. Syncing with your organisation.")
+            if (consent == ConsentStatus.WITHDRAWN) _messages.send("Withdrawal sent. The feature is off.")
+            else _messages.send("Sent. Your choice is written directly to the database.")
         }
     }
 
@@ -155,7 +155,7 @@ class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
         return try {
             actions.setConsent(permissionId, consent) { error ->
                 if (error != null) {
-                    _messages.trySend("Couldn't sync your choice: ${error.userMessage}")
+                    _messages.trySend("The server did not accept your choice: ${error.userMessage}")
                 }
             }
             true
