@@ -26,6 +26,13 @@ class ConnectionManager(
         private set
 
     private var backgroundUsers = 0
+    private var locationSharingActive = false
+
+    /** Keeps RTDB connected while the user-consented location foreground service is active. */
+    fun setLocationSharingActive(active: Boolean) = synchronized(lock) {
+        locationSharingActive = active
+        if (active) goOnline() else if (!isForeground && backgroundUsers == 0) goOffline()
+    }
 
     private val scheduler: ScheduledExecutorService by lazy {
         Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "apkat-write-lease").apply { isDaemon = true } }
@@ -41,7 +48,7 @@ class ConnectionManager(
 
     fun onBackground() = synchronized(lock) {
         isForeground = false
-        if (backgroundUsers == 0) goOffline()
+        if (backgroundUsers == 0 && !locationSharingActive) goOffline()
     }
 
     private fun acquire() = synchronized(lock) {
@@ -51,7 +58,7 @@ class ConnectionManager(
 
     private fun release() = synchronized(lock) {
         if (backgroundUsers > 0) backgroundUsers--
-        if (backgroundUsers == 0 && !isForeground) goOffline()
+        if (backgroundUsers == 0 && !isForeground && !locationSharingActive) goOffline()
     }
 
     /**
