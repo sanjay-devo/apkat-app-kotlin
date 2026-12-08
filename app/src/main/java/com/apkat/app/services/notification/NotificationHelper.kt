@@ -82,16 +82,6 @@ object NotificationHelper {
         }
     }
 
-    fun postCommand(context: Context, commandId: String, permissionName: String?) {
-        post(
-            context, Kind.PERMISSION, commandId.hashCode(),
-            "Your organisation sent a request",
-            if (permissionName != null) "Open Apkat to review a request about $permissionName. Nothing changes unless you approve it."
-            else "Open Apkat to review it. Nothing changes unless you approve it.",
-            DeepLink.uriForCommand(commandId),
-        )
-    }
-
     /** Generic notice for a data-only push with a known "kind". */
     fun postGeneric(context: Context, kind: Kind) {
         val (title, text, section) = when (kind) {
