@@ -45,9 +45,9 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
     val presence by lazy { PresenceManager(appScope) }
 
     val auth by lazy { AuthRepository(FirebaseAuth.getInstance()) }
-    val users by lazy { UserRepository(localStore, deviceInfo) }
+    val users by lazy { UserRepository(localStore, deviceInfo, connection) }
     val registry by lazy { RegistryRepository() }
-    val reports by lazy { PermissionReportRepository() }
+    val reports by lazy { PermissionReportRepository(connection) }
     val telemetry by lazy { TelemetryRepository() }
     val commands by lazy { CommandRepository() }
     val history by lazy { HistoryRepository() }
