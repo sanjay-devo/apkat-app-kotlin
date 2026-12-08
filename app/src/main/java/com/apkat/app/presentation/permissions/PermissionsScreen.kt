@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apkat.app.AppContainer
 import com.apkat.app.domain.models.ConsentStatus
+import com.apkat.app.domain.models.FeatureState
 import com.apkat.app.domain.models.PermissionUiStatus
 import com.apkat.app.domain.usecases.RequestAction
 import com.apkat.app.presentation.components.AppViewModelFactory
