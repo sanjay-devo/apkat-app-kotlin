@@ -69,6 +69,8 @@ class DataSharingViewModel(private val c: AppContainer) : ViewModel() {
             CategoryUi(
                 category = cat,
                 status = when {
+                    cat.uploadsOnPermissionConsent ->
+                        if (related.any { remote?.get(it)?.consent == ConsentStatus.GIVEN }) ShareStatus.SHARED else ShareStatus.OFF
                     !cat.uploadable -> ShareStatus.NEVER_UPLOADED
                     cat.required -> ShareStatus.SHARED_REQUIRED
                     prefs.isOn(cat) && telemetryGranted -> ShareStatus.SHARED

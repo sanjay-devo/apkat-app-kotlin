@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.apkat.app.ApkatApp
+import com.apkat.app.services.usage.AppUsageSharing
 
 /**
  * After a reboot or an app update, makes sure the periodic sync is scheduled (WorkManager also
@@ -16,5 +17,7 @@ class BootReceiver : BroadcastReceiver() {
         if (container.auth.currentUid == null) return
         SyncScheduler.schedulePeriodic(context)
         SyncScheduler.syncNow(context)
+        val uid = container.auth.currentUid
+        if (uid != null && AppUsageSharing.hasLocalConsent(context, uid)) AppUsageSharing.schedule(context)
     }
 }

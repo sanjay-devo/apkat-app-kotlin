@@ -78,14 +78,17 @@ enum class DataSharingCategory(
     ),
     APP_USAGE(
         title = "App usage",
-        purpose = "Usage statistics, only where you allowed Usage access, used on this device.",
-        fields = listOf("Nothing is uploaded"),
-        destination = "Stays on this device",
-        retention = "Not stored by Apkat",
+        purpose = "Today's app usage, sent only after you tap Send on Usage access and allow Usage access in Android Settings.",
+        fields = listOf("App name and package", "Foreground time today", "Last used time", "Total screen time today"),
+        destination = "Apkat admin dashboard (Firebase Realtime Database, users/{uid}/appUsage)",
+        retention = "Updated about every 15 minutes; erased as soon as you withdraw",
         required = false,
         uploadable = false,
         relatedPermissionIds = listOf("usage_access"),
     );
+
+    /** Uploaded by its own consent flow (Send on the related permission), not the telemetry toggle. */
+    val uploadsOnPermissionConsent: Boolean get() = this == APP_USAGE
 
     /** Optional categories that map onto the consent-gated telemetry node (contract §6). */
     val isTelemetry: Boolean get() = this == BATTERY_STORAGE || this == NETWORK
@@ -118,7 +121,7 @@ fun dataSharingNoteFor(permissionId: String): String? = when (permissionId) {
     "fine_location", "background_location" -> "Live location is shared only after separate opt-in in Data Sharing"
     "contacts" -> "Contact lists are never uploaded"
     "all_files_access" -> "Files are never uploaded"
-    "usage_access" -> "Usage statistics are never uploaded"
+    "usage_access" -> "After Send, today's app usage is written to the database about every 15 minutes"
     "microphone" -> "Recordings are never uploaded"
     "camera" -> "Photos and video are never uploaded"
     "sms" -> "Message contents are never collected"

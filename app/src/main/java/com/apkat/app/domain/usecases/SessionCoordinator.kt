@@ -55,6 +55,8 @@ class SessionCoordinator(
     private val connection: ConnectionManager,
     private val localStore: LocalStore,
     private val localConsents: LocalConsentStore,
+    /** Called after a local consent choice is saved (uid, permissionId, consent). */
+    private val onConsentChanged: (String, String, ConsentStatus) -> Unit = { _, _, _ -> },
 ) {
     private var job: Job? = null
 
@@ -211,6 +213,7 @@ class SessionCoordinator(
         val raw = _rawRemote.value?.get(permissionId)
         // The local choice applies at once; the database write is direct and never awaited.
         localConsents.set(id, permissionId, consent)
+        runCatching { onConsentChanged(id, permissionId, consent) }
         reportUseCase.reportConsent(id, entry, raw, consent, onSyncComplete)
         requestRecheck()
     }

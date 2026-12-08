@@ -160,7 +160,11 @@ private fun CategoryCard(cat: CategoryUi, busy: Boolean, onToggle: (Boolean) -> 
                 SecondaryButton("Revoke feature consent", onWithdraw, modifier = Modifier.fillMaxWidth())
             }
             !c.uploadable -> Text(
-                if (cat.relatedGranted) "The Android permission is allowed, but nothing is uploaded." else "Not in use.",
+                when {
+                    c.uploadsOnPermissionConsent -> "Tap Send on Usage access in Permission management to start sharing."
+                    cat.relatedGranted -> "The Android permission is allowed, but nothing is uploaded."
+                    else -> "Not in use."
+                },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
