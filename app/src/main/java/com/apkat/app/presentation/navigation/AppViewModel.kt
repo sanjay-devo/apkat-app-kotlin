@@ -142,6 +142,10 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
             termsWritePending = false
             if (error != null) {
                 base.value = AppGate.NeedsTerms(uid)
+                viewModelScope.launch {
+                    container.session.stop()
+                    SyncScheduler.cancelAll(app)
+                }
                 _action.value = GateAction(error = "Terms acceptance couldn't sync: ${error.userMessage}")
             }
         }
@@ -166,6 +170,10 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
             profileWritePending = false
             if (error != null) {
                 base.value = AppGate.NeedsProfile(uid)
+                viewModelScope.launch {
+                    container.session.stop()
+                    SyncScheduler.cancelAll(app)
+                }
                 _action.value = GateAction(error = "Profile couldn't sync: ${error.userMessage}")
             }
         }
