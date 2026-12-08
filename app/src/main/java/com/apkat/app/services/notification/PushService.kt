@@ -1,7 +1,6 @@
 package com.apkat.app.services.notification
 
 import com.apkat.app.ApkatApp
-import com.apkat.app.utils.SafeLog
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.launch
@@ -25,5 +24,4 @@ class PushService : FirebaseMessagingService() {
             NotificationHelper.postGeneric(this, kind)
         }
     }
-
 }
