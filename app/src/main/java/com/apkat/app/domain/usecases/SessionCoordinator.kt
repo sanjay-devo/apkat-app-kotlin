@@ -236,10 +236,10 @@ class SessionCoordinator(
     fun entry(permissionId: String): RegistryEntry? =
         (registry.value as? RegistryState.Loaded)?.entries?.firstOrNull { it.permissionId == permissionId }
 
-    suspend fun setConsent(permissionId: String, consent: ConsentStatus) {
+    suspend fun setConsent(permissionId: String, consent: ConsentStatus, onSyncComplete: (AppError?) -> Unit = {}) {
         val id = uid ?: throw AppError.AuthExpired()
         val entry = entry(permissionId) ?: throw AppError.Invalid("This permission is no longer offered.")
-        reportUseCase.reportConsent(id, entry, remoteStates.value?.get(permissionId), consent)
+        reportUseCase.reportConsent(id, entry, remoteStates.value?.get(permissionId), consent, onSyncComplete)
         requestRecheck()
     }
 
