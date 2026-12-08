@@ -33,12 +33,12 @@ sealed class AppError(val userMessage: String) : Exception(userMessage) {
             val causes = generateSequence(t) { it.cause }.take(8).toList()
             for (cause in causes) {
                 when (cause) {
+                    is SocketTimeoutException,
+                    is TimeoutException -> return Timeout()
                     is FirebaseNetworkException,
                     is UnknownHostException,
                     is SocketException,
                     is IOException -> return Offline()
-                    is SocketTimeoutException,
-                    is TimeoutException -> return Timeout()
                     is FirebaseTooManyRequestsException -> return TooManyRequests()
                     is FirebaseAuthRecentLoginRequiredException -> return RecentLoginRequired()
                     is FirebaseAuthInvalidUserException -> return AuthExpired()
