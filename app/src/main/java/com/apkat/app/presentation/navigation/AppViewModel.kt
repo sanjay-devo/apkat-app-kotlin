@@ -48,6 +48,8 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
 
     private val _action = MutableStateFlow(GateAction())
     val action: StateFlow<GateAction> = _action.asStateFlow()
+    private var termsWritePending = false
+    private var profileWritePending = false
 
     val gate: StateFlow<AppGate> = combine(base, minVersion) { b, min ->
         val blocks = min != null && BuildConfig.VERSION_CODE < min
@@ -130,12 +132,14 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
 
     fun acceptTerms() {
         val uid = container.auth.currentUid ?: return
-        if (_action.value.busy) return
+        if (termsWritePending) return
+        termsWritePending = true
         _action.value = GateAction(busy = true)
 
         // Firebase applies this write to its durable local queue immediately. Do not hold the
         // onboarding screen open waiting for a slow server acknowledgement.
         container.users.acceptTerms(uid) { error ->
+            termsWritePending = false
             if (error != null) {
                 base.value = AppGate.NeedsTerms(uid)
                 _action.value = GateAction(error = "Terms acceptance couldn't sync: ${error.userMessage}")
@@ -152,12 +156,14 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
             _action.value = GateAction(error = "Check the highlighted fields.")
             return
         }
-        if (_action.value.busy) return
+        if (profileWritePending) return
+        profileWritePending = true
         _action.value = GateAction(busy = true)
 
         // The onboarding gate has established that this is a new profile. Queue createdAt and
         // profile leaves together; the immutable createdAt field is never rewritten on profile edits.
         container.users.createProfile(uid, name, email, phone) { error ->
+            profileWritePending = false
             if (error != null) {
                 base.value = AppGate.NeedsProfile(uid)
                 _action.value = GateAction(error = "Profile couldn't sync: ${error.userMessage}")
