@@ -1,6 +1,8 @@
 package com.apkat.app
 
 import android.app.Application
+import android.content.Intent
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.apkat.app.data.firebase.ConnectionManager
@@ -24,6 +26,7 @@ import com.apkat.app.domain.usecases.ReportPermissionStatusesUseCase
 import com.apkat.app.domain.usecases.SessionCoordinator
 import com.apkat.app.domain.usecases.SyncNowUseCase
 import com.apkat.app.services.system.OverlayController
+import com.apkat.app.services.location.LocationSharingService
 import com.apkat.app.utils.DeviceInfoProvider
 import com.apkat.app.utils.NetworkMonitor
 import com.google.firebase.auth.FirebaseAuth
@@ -38,6 +41,13 @@ import kotlinx.coroutines.SupervisorJob
 class AppContainer(private val app: Application, val firebaseConfigured: Boolean) {
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Start the user-approved location foreground service from a visible app interaction. */
+    fun startLocationSharingService() {
+        val intent = Intent(app, LocationSharingService::class.java)
+            .setAction(LocationSharingService.ACTION_START)
+        ContextCompat.startForegroundService(app, intent)
+    }
 
     val localStore by lazy { LocalStore(app) }
     val networkMonitor by lazy { NetworkMonitor(app, appScope) }
