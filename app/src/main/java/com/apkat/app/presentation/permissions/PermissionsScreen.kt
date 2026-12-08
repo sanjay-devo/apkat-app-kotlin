@@ -18,6 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -27,7 +30,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apkat.app.AppContainer
 import com.apkat.app.domain.models.ConsentStatus
-import com.apkat.app.domain.models.FeatureState
 import com.apkat.app.domain.models.PermissionUiStatus
 import com.apkat.app.domain.usecases.RequestAction
 import com.apkat.app.presentation.components.AppViewModelFactory
@@ -88,7 +90,14 @@ fun PermissionsScreen(container: AppContainer, onBack: () -> Unit) {
 
     when (val d = dialog) {
         is PermissionDialog.Rationale -> RationaleDialog(d, onContinue = { vm.confirmRequest(d.item, d.action) }, onNotNow = { vm.declineRequest(d.item) })
-        is PermissionDialog.Manage -> ManageDialog(d.item, onDismiss = vm::dismissDialog)
+        is PermissionDialog.Manage -> ManageDialog(
+            item = d.item,
+            onDismiss = vm::dismissDialog,
+            onSend = { vm.setConsent(d.item, ConsentStatus.GIVEN) },
+            onWithdraw = { vm.setConsent(d.item, ConsentStatus.WITHDRAWN) },
+            onRevoke = { vm.revoke(d.item) },
+            onPreview = { vm.previewOverlay(d.item) },
+        )
         null -> Unit
     }
 }
@@ -127,47 +136,59 @@ fun RationaleDialog(d: PermissionDialog.Rationale, onContinue: () -> Unit, onNot
 private fun ManageDialog(
     item: PermissionItemUi,
     onDismiss: () -> Unit,
-    onGiveConsent: () -> Unit,
-    onWithdrawConsent: () -> Unit,
+    onSend: () -> Unit,
+    onWithdraw: () -> Unit,
     onRevoke: () -> Unit,
     onPreview: () -> Unit,
 ) {
+    var confirmSend by remember(item.entry.permissionId) { mutableStateOf(false) }
+    val entry = item.entry
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(item.entry.name) },
+        title = { Text("Manage ${entry.name}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Android: ${item.check?.status?.name ?: "Checking"}")
-                Text("Consent: ${consentLabel(item.consent)}")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Android permission: ${item.check?.status?.name ?: "Checking"}")
+                Text("Sharing consent: ${consentLabel(item.consent)}")
                 featureLabel(item.feature)?.let { Text(it) }
-                if (item.entry.permissionId == "display_over_apps" && item.feature == FeatureState.ACTIVE) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Send shares only this permission's status and your consent choice with your organisation. It does not upload photos, recordings, contacts, files, messages or screen content.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (entry.permissionId == "display_over_apps" && item.feature == com.apkat.app.domain.models.FeatureState.ACTIVE) {
                     TextButton(onClick = onPreview) { Text("Show overlay preview") }
                 }
                 if (item.consent == ConsentStatus.GIVEN) {
-                    TextButton(onClick = onWithdrawConsent) { Text("Withdraw consent") }
-                } else {
-                    TextButton(onClick = onGiveConsent) { Text("Give consent") }
+                    TextButton(onClick = onWithdraw) { Text("Withdraw consent") }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onRevoke) { Text("Turn off") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
-}@Composable
-private fun ManageDialog(
-    item: PermissionItemUi,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(item.entry.name) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Android: ${item.check?.status?.name ?: "Checking"}")
-                Text("Consent: ${consentLabel(item.consent)}")
-                featureLabel(item.feature)?.let { Text(it) }
-            }
+        confirmButton = {
+            TextButton(onClick = { confirmSend = true }) { Text("Send") }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = {
+            TextButton(onClick = onRevoke) { Text("Turn off") }
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
     )
+    if (confirmSend) {
+        AlertDialog(
+            onDismissRequest = { confirmSend = false },
+            title = { Text("Confirm sharing") },
+            text = {
+                Text(
+                    "Send the current ${entry.name} permission status and your consent decision to authorised organisation administrators? No private content is uploaded.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmSend = false; onSend() }) { Text("I agree and send") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSend = false }) { Text("Cancel") }
+            },
+        )
+    }
 }
