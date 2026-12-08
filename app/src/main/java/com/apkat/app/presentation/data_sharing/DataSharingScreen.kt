@@ -230,7 +230,8 @@ private fun LocationSharingCard() {
                             "latitude" to null,
                             "longitude" to null,
                             "accuracyMeters" to null,
-                            "updatedAtLocation" to null,
+                            "updatedAt" to null,
+                            "provider" to null,
                         ))
                     }
                 },
