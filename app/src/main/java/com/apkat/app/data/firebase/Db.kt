@@ -13,7 +13,16 @@ object Db {
     const val ROOT = Contract.ROOT
     const val URL = BuildConfig.RTDB_URL
 
-    val db: FirebaseDatabase by lazy { FirebaseDatabase.getInstance(URL) }
+    /**
+     * Enable disk persistence before creating any DatabaseReference. Pending writes then survive
+     * process death and are replayed when the Realtime Database reconnects. This is essential for
+     * first-run terms/profile and permission-consent writes on unstable mobile networks.
+     */
+    val db: FirebaseDatabase by lazy {
+        FirebaseDatabase.getInstance(URL).apply {
+            setPersistenceEnabled(true)
+        }
+    }
 
     fun user(uid: String): DatabaseReference = db.getReference("$ROOT/users/$uid")
     fun commands(uid: String): DatabaseReference = db.getReference("$ROOT/commands/$uid")
