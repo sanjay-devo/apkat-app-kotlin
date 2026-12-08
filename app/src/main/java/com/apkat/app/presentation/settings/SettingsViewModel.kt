@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 
-enum class SaveState { IDLE, SAVING, SAVED }
+enum class SaveState { IDLE, SAVING, QUEUED, SAVED }
 
 data class SettingsUiState(
     val loading: Boolean = true,
@@ -79,19 +79,22 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             _state.update { it.copy(showErrors = true, saveError = "Check the highlighted fields.") }
             return
         }
-        _state.update { it.copy(save = SaveState.SAVING, saveError = null, showErrors = true) }
+        _state.update { it.copy(save = SaveState.QUEUED, dirty = false, saveError = null, showErrors = true) }
         viewModelScope.launch {
             try {
                 container.users.updateProfile(uid, s.name, s.email, s.phone) { error ->
                     if (error != null) {
-                        _state.update { it.copy(save = SaveState.IDLE, saveError = "Profile couldn't sync: ${error.userMessage}") }
+                        _state.update { it.copy(save = SaveState.IDLE, dirty = true, saveError = "Profile couldn't sync: ${error.userMessage}") }
+                    } else {
+                        _state.update { it.copy(save = SaveState.SAVED, dirty = false) }
+                        viewModelScope.launch {
+                            delay(2_500)
+                            _state.update { if (it.save == SaveState.SAVED) it.copy(save = SaveState.IDLE) else it }
+                        }
                     }
                 }
-                _state.update { it.copy(save = SaveState.SAVED, dirty = false) }
-                delay(2_500)
-                _state.update { if (it.save == SaveState.SAVED) it.copy(save = SaveState.IDLE) else it }
             } catch (e: Exception) {
-                _state.update { it.copy(save = SaveState.IDLE, saveError = AppError.from(e).userMessage) }
+                _state.update { it.copy(save = SaveState.IDLE, dirty = true, saveError = AppError.from(e).userMessage) }
             }
         }
     }
