@@ -56,16 +56,6 @@ enum class DataSharingCategory(
         required = false,
         uploadable = true,
     ),
-    LOCATION(
-        title = "Location",
-        purpose = "Used only on this device, for features you start, after you approve Location.",
-        fields = listOf("Nothing is uploaded"),
-        destination = "Stays on this device",
-        retention = "Not stored by Apkat",
-        required = false,
-        uploadable = false,
-        relatedPermissionIds = listOf("fine_location", "background_location"),
-    ),
     CONTACTS(
         title = "Contacts",
         purpose = "Only contacts you select, used on this device. Your contact list is never uploaded.",
@@ -125,7 +115,7 @@ data class SharingPrefs(
 
 /** A short note for a permission card about whether data from it is shared. */
 fun dataSharingNoteFor(permissionId: String): String? = when (permissionId) {
-    "fine_location", "background_location" -> "Location is never uploaded"
+    "fine_location", "background_location" -> "Live location is shared only after separate opt-in in Data Sharing"
     "contacts" -> "Contact lists are never uploaded"
     "all_files_access" -> "Files are never uploaded"
     "usage_access" -> "Usage statistics are never uploaded"
