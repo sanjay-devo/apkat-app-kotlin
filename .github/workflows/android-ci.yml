@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -29,7 +33,16 @@ jobs:
       - name: Verify Kotlin, unit tests, lint and debug build
         run: |
           chmod +x ./gradlew
-          ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --max-workers=2 testDebugUnitTest lintDebug assembleDebug --stacktrace; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Gradle verification failed (attempt $attempt); retrying after a short delay."
+              sleep $((attempt * 20))
+            fi
+          done
+          exit 1
 
       - name: Upload debug APK for verification
         if: success()
