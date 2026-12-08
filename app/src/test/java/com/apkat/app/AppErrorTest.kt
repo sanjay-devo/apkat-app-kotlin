@@ -11,7 +11,7 @@ import org.junit.Test
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
-/** Error classification used by every timeout, offline and retry path (v1.0.3). */
+/** Error classification and user messaging for Firebase reliability (v1.0.4). */
 class AppErrorTest {
 
     private fun timeoutCancellation(): TimeoutCancellationException = runBlocking {
@@ -26,6 +26,13 @@ class AppErrorTest {
     @Test
     fun timeoutCancellationIsTimeout() {
         assertTrue(AppError.from(timeoutCancellation()) is AppError.Timeout)
+    }
+
+    @Test
+    fun timeoutExplainsThatWriteMayStillBeSyncing() {
+        val message = AppError.Timeout().userMessage
+        assertTrue(message.contains("may still be syncing"))
+        assertTrue(message.contains("before trying again"))
     }
 
     @Test
