@@ -60,7 +60,8 @@ enum class CommandType {
 
     /**
      * Asks the user to review and separately approve a data-sharing module (dashboard contract
-     * §8 / §12). It never launches an Android permission dialog and never changes consent itself.
+     * §8 / §12). It never launches an Android permission dialog or changes Android permission
+     * consent. A fine_location approval also records the dedicated live-location sharing choice.
      */
     REQUEST_DATA_SHARING;
 
