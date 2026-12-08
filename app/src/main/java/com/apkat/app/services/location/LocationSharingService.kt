@@ -66,10 +66,13 @@ class LocationSharingService : Service() {
         val sharingRef = Db.user(uid).child("locationSharing")
         consentListener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
+                val expiresAt = snapshot.child("expiresAt").getValue(Long::class.java) ?: 0L
                 val allowed = snapshot.child("enabled").getValue(Boolean::class.java) == true &&
-                    snapshot.child("consentStatus").getValue(String::class.java) == "GIVEN"
+                    snapshot.child("consentStatus").getValue(String::class.java) == "GIVEN" &&
+                    expiresAt > System.currentTimeMillis()
                 consentVerified = allowed
                 if (!allowed) {
+                    // Expired consent is treated exactly like withdrawal; no background refresh.
                     stopLocationUpdates()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
@@ -96,6 +99,7 @@ class LocationSharingService : Service() {
             .build()
         callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
+                val sharingSnapshot = Db.user(uid).child("locationSharing")
                 if (!consentVerified || FirebaseAuth.getInstance().currentUser?.uid != uid) {
                     stopLocationUpdates()
                     stopSelf()
