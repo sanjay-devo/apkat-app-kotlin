@@ -120,7 +120,8 @@ private fun CommandDialog(ui: CommandUi, onApprove: () -> Unit, onDecline: () ->
             ) { Text(label) }
         },
         dismissButton = {
-            if (isExplanation || isDataSharing || (!ui.unavailable && !ui.alreadyGranted)) {
+            if (!(isDataSharing && cmd.permissionId == "fine_location") &&
+                (isExplanation || isDataSharing || (!ui.unavailable && !ui.alreadyGranted))) {
                 TextButton(onClick = if (isExplanation) onLater else onDecline, enabled = !ui.busy) {
                     Text(if (isExplanation) "Later" else "Decline")
                 }
