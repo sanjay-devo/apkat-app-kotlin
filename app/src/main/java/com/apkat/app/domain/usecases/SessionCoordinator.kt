@@ -144,22 +144,6 @@ class SessionCoordinator(
                     }
             }
 
-            launch {
-                commandRepo.observeActive(uid)
-                    .catch { e -> onListenerError(e) }
-                    .collect { list -> onCommands(uid, list) }
-            }
-
-            // Re-evaluate displayed commands as they pass their expiry time.
-            launch {
-                while (true) {
-                    delay(30_000)
-                    val now = ServerClock.now()
-                    val current = _commands.value
-                    current.filter { it.isExpired(now) }.forEach { c -> runCatching { commandRepo.expire(uid, c.id) } }
-                    _commands.value = current.filterNot { it.isExpired(now) }
-                }
-            }
         }
     }
 
@@ -171,25 +155,6 @@ class SessionCoordinator(
             SafeLog.e("Session", "device registration failed", e)
             _reportError.value = AppError.from(e).userMessage
         }
-    }
-
-    /** Contract §8 step 1: on receipt, expire if past expiresAt, else mark delivered. */
-    private suspend fun onCommands(uid: String, list: List<Command>) {
-        val now = ServerClock.now()
-        val visible = mutableListOf<Command>()
-        for (c in list) {
-            if (c.isExpired(now)) {
-                if (handledReceipts.add("exp:${c.id}")) runCatching { commandRepo.expire(uid, c.id) }
-                continue
-            }
-            if (c.status == CommandStatus.PENDING && handledReceipts.add("del:${c.id}")) {
-                runCatching { commandRepo.markDelivered(uid, c.id) }
-                    .onFailure { handledReceipts.remove("del:${c.id}") }
-            }
-            // Unknown command types are left untouched for a newer app version.
-            if (c.type != null) visible += c
-        }
-        _commands.value = visible
     }
 
     private fun onListenerError(e: Throwable) {
