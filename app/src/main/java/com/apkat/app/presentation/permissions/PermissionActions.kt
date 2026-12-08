@@ -48,5 +48,5 @@ class PermissionActions(private val c: AppContainer) {
         }
     }
 
-    suspend fun setConsent(permissionId: String, consent: ConsentStatus) = c.session.setConsent(permissionId, consent)
+    suspend fun setConsent(permissionId: String, consent: ConsentStatus, onSyncComplete: (com.apkat.app.utils.AppError?) -> Unit = {}) =\n        c.session.setConsent(permissionId, consent, onSyncComplete)
 }
