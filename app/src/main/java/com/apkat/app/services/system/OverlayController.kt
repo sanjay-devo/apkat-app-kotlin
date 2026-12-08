@@ -18,6 +18,7 @@ import android.widget.TextView
  * that the user opens from the permission card and closes with a tap. It never captures input
  * or reads other apps. It is hidden automatically when the feature is turned off.
  */
+@SuppressLint("StaticFieldLeak") // Holds only an application-context view (see field comment).
 object OverlayController {
     // Holds only a view created from the application context, removed on hide(); not an Activity.
     @SuppressLint("StaticFieldLeak")

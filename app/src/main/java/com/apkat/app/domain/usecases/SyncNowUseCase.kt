@@ -11,6 +11,7 @@ import com.apkat.app.data.repository.PermissionReportRepository
 import com.apkat.app.data.repository.RegistryRepository
 import com.apkat.app.data.repository.UserRepository
 import com.apkat.app.utils.AppError
+import kotlinx.coroutines.CancellationException
 
 /**
  * One background sync pass (WorkManager). Syncs only what is approved and only what changed:
@@ -50,6 +51,8 @@ class SyncNowUseCase(
             }
             localStore.recordSync(ok = true, message = null)
             outcome
+        } catch (e: CancellationException) {
+            throw e // WorkManager stopped the work: not a sync failure.
         } catch (e: Exception) {
             val err = AppError.from(e)
             localStore.recordSync(ok = false, message = err.userMessage)

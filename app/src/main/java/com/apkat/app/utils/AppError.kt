@@ -6,6 +6,7 @@ import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.database.DatabaseException
+import kotlinx.coroutines.TimeoutCancellationException
 import java.io.IOException
 import java.net.SocketException
 import java.net.SocketTimeoutException
@@ -47,7 +48,7 @@ sealed class AppError(val userMessage: String) : Exception(userMessage) {
                     ) AuthUnavailable() else Unknown()
                     is DatabaseException -> return fromDatabaseMessage(cause.message)
                     else -> {
-                        if (cause.javaClass.simpleName == "TimeoutCancellationException") return Timeout()
+                        if (cause is TimeoutCancellationException) return Timeout()
                         val message = cause.message?.lowercase().orEmpty()
                         if ("timed out" in message || "timeout" in message) return Timeout()
                         if ("permission denied" in message || "permission_denied" in message) return PermissionDenied()

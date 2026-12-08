@@ -41,8 +41,10 @@ class AccountUseCases(
         try {
             users.deleteAccountData(uid)
         } catch (e: Exception) {
-            // Nothing was deleted: resume the session so the app keeps working, then report.
+            // Nothing was deleted (the delete is atomic): resume the session and background sync
+            // so the app keeps working, then report.
             session.start(uid)
+            SyncScheduler.schedulePeriodic(context)
             throw e
         }
         // The data is gone. If Firebase refuses to delete the anonymous Auth user (e.g. it wants

@@ -8,6 +8,7 @@ import com.apkat.app.domain.models.PermissionCheck
 import com.apkat.app.domain.models.RegistryEntry
 import com.apkat.app.domain.models.RemotePermissionState
 import com.apkat.app.utils.SafeLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -58,6 +59,8 @@ class ReportPermissionStatusesUseCase(
                 )
                 recentlyWritten[entry.permissionId] = status to System.currentTimeMillis()
                 writes++
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 failures++
                 lastError = e

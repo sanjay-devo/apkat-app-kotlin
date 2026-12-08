@@ -6,6 +6,7 @@ import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.Query
 import com.google.firebase.database.ValueEventListener
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -23,6 +24,9 @@ private class Box<T>(val value: T)
 suspend fun <T> Task<T>.awaitOrThrow(timeoutMs: Long = DEFAULT_DB_TIMEOUT_MS): T {
     val boxed = try {
         withTimeoutOrNull(timeoutMs) { Box(await()) }
+    } catch (e: CancellationException) {
+        // The caller was cancelled (screen closed, worker stopped): never turn that into an error.
+        throw e
     } catch (e: Exception) {
         throw AppError.from(e)
     }

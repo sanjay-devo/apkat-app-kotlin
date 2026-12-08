@@ -3,6 +3,7 @@ package com.apkat.app.data.repository
 import com.apkat.app.BuildConfig
 import com.apkat.app.data.firebase.Db
 import com.apkat.app.data.firebase.UserPaths
+import com.apkat.app.utils.AppError
 import com.apkat.app.data.firebase.awaitOrThrow
 import com.apkat.app.data.firebase.valueFlow
 import com.apkat.app.data.models.Parsers
@@ -88,27 +89,29 @@ class UserRepository(
         val alreadyRegisteredHere = localStore.registeredUid() == uid && localStore.deviceFingerprint() == fingerprint
         if (alreadyRegisteredHere && !force) return false
 
-        val device = Db.user(uid).child(UserPaths.DEVICE)
-        val registeredAt = device.child("registeredAt").get().awaitOrThrow()
+        val user = Db.user(uid)
+        val registeredAt = user.child(UserPaths.DEVICE).child("registeredAt").get().awaitOrThrow()
         val snap = deviceInfo.snapshot(deviceId)
+        val d = UserPaths.DEVICE
         val update = mutableMapOf<String, Any>(
-            "deviceId" to deviceId.take(Contract.DEVICE_ID_MAX),
-            "manufacturer" to snap.manufacturer,
-            "model" to snap.model,
-            "androidVersion" to snap.androidVersion,
-            "sdkInt" to snap.sdkInt,
-            "appVersion" to snap.appVersion,
-            "appVersionCode" to snap.appVersionCode,
-            "updatedAt" to ServerValue.TIMESTAMP,
+            "$d/deviceId" to deviceId.take(Contract.DEVICE_ID_MAX),
+            "$d/manufacturer" to snap.manufacturer,
+            "$d/model" to snap.model,
+            "$d/androidVersion" to snap.androidVersion,
+            "$d/sdkInt" to snap.sdkInt,
+            "$d/appVersion" to snap.appVersion,
+            "$d/appVersionCode" to snap.appVersionCode,
+            "$d/updatedAt" to ServerValue.TIMESTAMP,
         )
-        val first = !registeredAt.exists()
-        if (first) update["registeredAt"] = ServerValue.TIMESTAMP
-        device.updateChildren(update).awaitOrThrow()
-        if (first) {
-            Db.user(uid).child(UserPaths.HISTORY).push().setValue(
+        if (!registeredAt.exists()) {
+            // First registration: the device record and its DEVICE_REGISTERED history entry are
+            // written in one atomic multi-location update, so neither can exist without the other.
+            update["$d/registeredAt"] = ServerValue.TIMESTAMP
+            val historyKey = user.child(UserPaths.HISTORY).push().key ?: throw AppError.Unknown()
+            update["${UserPaths.HISTORY}/$historyKey"] =
                 mapOf("type" to HistoryType.DEVICE_REGISTERED.name, "at" to ServerValue.TIMESTAMP)
-            ).awaitOrThrow()
         }
+        user.updateChildren(update).awaitOrThrow()
         localStore.setRegistered(uid, fingerprint)
         return true
     }
@@ -144,8 +147,11 @@ class UserRepository(
      * then deletes the Firebase Auth account.
      */
     suspend fun deleteAccountData(uid: String) {
-        Db.user(uid).removeValue().awaitOrThrow()
-        Db.commands(uid).removeValue().awaitOrThrow()
+        // One atomic multi-location delete: users/{uid} and commands/{uid} go together, so a
+        // failure never leaves half an account behind.
+        Db.db.getReference(Db.ROOT).updateChildren(
+            mapOf<String, Any?>("users/$uid" to null, "commands/$uid" to null)
+        ).awaitOrThrow()
         localStore.clearAccountState()
     }
 }

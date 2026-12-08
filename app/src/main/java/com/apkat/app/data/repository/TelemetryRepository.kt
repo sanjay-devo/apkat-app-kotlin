@@ -7,32 +7,44 @@ import com.apkat.app.domain.models.ConsentStatus
 import com.apkat.app.domain.models.DeviceSnapshot
 import com.apkat.app.domain.models.HistoryType
 import com.apkat.app.domain.models.SharingPrefs
+import com.apkat.app.utils.AppError
 import com.google.firebase.database.ServerValue
 
 /**
- * Consent-gated telemetry (contract §6). Consent is written first, in a separate call; the rules
- * reject telemetry unless consent/telemetry/granted is already true. Withdrawal erases telemetry.
+ * Consent-gated telemetry (contract §6). The rules reject telemetry unless
+ * consent/telemetry/granted is already true, so telemetry is uploaded in a separate call after
+ * consent. Withdrawal erases telemetry.
  */
 class TelemetryRepository {
 
+    /** The telemetry consent as the server has it now: true, false, or null when never asked. */
+    suspend fun fetchTelemetryConsent(uid: String): Boolean? =
+        Db.user(uid).child(UserPaths.CONSENT).child("telemetry").child("granted").get().awaitOrThrow()
+            .value as? Boolean
+
+    /**
+     * Writes the consent, its TELEMETRY_CONSENT_CHANGE history entry and, on withdrawal, the
+     * telemetry erasure in one atomic multi-location update: the dashboard never sees consent
+     * withdrawn with telemetry still present, or a consent change without its history entry.
+     */
     suspend fun setTelemetryConsent(uid: String, granted: Boolean, previouslyGranted: Boolean?) {
         val user = Db.user(uid)
-        user.child(UserPaths.CONSENT).child("telemetry").setValue(
-            mapOf("granted" to granted, "updatedAt" to ServerValue.TIMESTAMP)
-        ).awaitOrThrow()
         val from = when (previouslyGranted) {
             null -> ConsentStatus.NOT_ASKED
             true -> ConsentStatus.GIVEN
             false -> ConsentStatus.WITHDRAWN
         }
         val to = if (granted) ConsentStatus.GIVEN else ConsentStatus.WITHDRAWN
-        user.child(UserPaths.HISTORY).push().setValue(
-            mapOf(
+        val historyKey = user.child(UserPaths.HISTORY).push().key ?: throw AppError.Unknown()
+        val update = mutableMapOf<String, Any?>(
+            "${UserPaths.CONSENT}/telemetry" to mapOf("granted" to granted, "updatedAt" to ServerValue.TIMESTAMP),
+            "${UserPaths.HISTORY}/$historyKey" to mapOf(
                 "type" to HistoryType.TELEMETRY_CONSENT_CHANGE.name,
                 "from" to from.name, "to" to to.name, "at" to ServerValue.TIMESTAMP,
-            )
-        ).awaitOrThrow()
-        if (!granted) user.child(UserPaths.TELEMETRY).removeValue().awaitOrThrow()
+            ),
+        )
+        if (!granted) update[UserPaths.TELEMETRY] = null
+        user.updateChildren(update).awaitOrThrow()
     }
 
     /**

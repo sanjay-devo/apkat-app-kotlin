@@ -56,14 +56,14 @@ background service**.
 |---|---|
 | §0 `Db` object | `data/firebase/Db.kt` (URL `https://apkat-app-default-rtdb.firebaseio.com`, root `deviceManagement`) |
 | §1 Auth | `AuthRepository`: silent Firebase Anonymous Auth (`ensureSignedIn()`); anonymous UID is the key; no admin sign-in, no admin credentials |
-| §2 Registration | `UserRepository.saveProfile` (createdAt only if absent) and `registerDevice` (device leaf keys on every app start; `registeredAt` + `DEVICE_REGISTERED` history the first time); terms → `consent/termsAcceptedAt`, `privacyPolicyVersion = "2026-01"`; `deviceId` = app-generated UUID in DataStore |
+| §2 Registration | `UserRepository.saveProfile` (createdAt only if absent) and `registerDevice` (device leaf keys on every app start; the first time, `registeredAt` and the `DEVICE_REGISTERED` history entry are written in the same atomic multi-location update); terms → `consent/termsAcceptedAt`, `privacyPolicyVersion = "2026-01"`; `deviceId` = app-generated UUID in DataStore |
 | §3 Presence | `PresenceManager`: `.info/connected` + `onDisconnect`, `lastActive` heartbeat every 5 min, offline on background, session reset and account deletion |
 | §4 Registry | `RegistryRepository.observe()`; entries with `enabled && !archived && minSdk ≤ SDK ≤ maxSdk`, ordered by `displayOrder`; `PermissionHandlers` maps each entry (by `androidPermission`/`permissionType`) to a checker and requester; no handler or wrong SDK → `UNAVAILABLE` |
-| §5 Reporting | `ReportPermissionStatusesUseCase`: on start, resume, after each request and on registry change; writes only on change; leaf keys `deviceStatus/consent/updatedAt/reportedBy`; `PERMISSION_CHANGE` / `CONSENT_CHANGE` history; `featureEnabled` read-only via `FeatureController` |
-| §6 Telemetry | `DataSharingManager` + `TelemetryRepository`: consent written first in a separate call, telemetry only while granted, erased on withdrawal; `TELEMETRY_CONSENT_CHANGE` history |
+| §5 Reporting | `ReportPermissionStatusesUseCase`: on start, resume, after each request and on registry change; writes only on change; leaf keys `deviceStatus/consent/updatedAt/reportedBy` and their `PERMISSION_CHANGE` / `CONSENT_CHANGE` history entry in one atomic `updateChildren`; `featureEnabled` read-only via `FeatureController` |
+| §6 Telemetry | `DataSharingManager` + `TelemetryRepository`: consent and its `TELEMETRY_CONSENT_CHANGE` history entry written atomically (on withdrawal the telemetry erasure is in the same update), telemetry uploaded in a separate call only while granted; consent decisions use the server's value, not a cached one |
 | §7–8 Commands | `CommandRepository` listens to `PENDING` and `DELIVERED`; on receipt expire (if `expiresAt ≤ serverNow`) or mark delivered; `CommandHost` shows rationale; `respond(approved)`; then real re-check and report |
 | §9 FCM | `PushService`: token → `device/fcmToken`; data message `{commandId}` → read from DB, deliver/expire, generic notification with deep link |
-| §10 Min version, deletion | `systemSettings/public/minAppVersionCode` gate; in-app deletion of `users/{uid}` + `commands/{uid}`, then `currentUser.delete()` and a fresh anonymous session |
+| §10 Min version, deletion | `systemSettings/public/minAppVersionCode` gate; in-app deletion of `users/{uid}` + `commands/{uid}` in one atomic multi-location delete, then `currentUser.delete()` and a fresh anonymous session |
 
 See `docs/FIREBASE_RULES_RECOMMENDATIONS.md` for a write-by-write mapping to `database.rules.json`, and `SECURITY.md` for the no-collection guarantees.
 
@@ -117,7 +117,7 @@ refresh it: Firebase console → project **apkat-app** → Project settings → 
 
 **Register the signing fingerprints (manual step).** Firebase console → Project settings → *Your
 apps* → Android app `com.apkat.app` → *Add fingerprint*: add the release **SHA-1** and **SHA-256**
-(listed in [`release/1.0.2/RELEASE_NOTES.md`](release/1.0.2/RELEASE_NOTES.md); same key as 1.0.1), plus your debug
+(listed in [`release/1.0.3/RELEASE_NOTES.md`](release/1.0.3/RELEASE_NOTES.md); same key as 1.0.1 and 1.0.2), plus your debug
 fingerprints if you build debug APKs. If you publish on Google Play with Play App Signing, also add
 the **App signing key** SHA-1/SHA-256 from Play Console → Setup → App integrity.
 
@@ -130,8 +130,8 @@ Get the debug fingerprint with `./gradlew signingReport` (variant `debug`), and 
 # Debug APK -> app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleDebug
 
-# Unit tests
-./gradlew testDebugUnitTest
+# Unit tests and lint
+./gradlew testDebugUnitTest lintDebug
 
 # Release APK (signed if signing is configured, otherwise app-release-unsigned.apk)
 ./gradlew assembleRelease
@@ -185,6 +185,7 @@ AAB, `SHA256SUMS.txt` and `RELEASE_NOTES.md` (including the signing certificate 
 
 | Version | versionCode | Files |
 |---|---|---|
+| 1.0.3 | 4 | [`release/1.0.3/`](release/1.0.3/) |
 | 1.0.2 | 3 | [`release/1.0.2/`](release/1.0.2/) |
 | 1.0.1 | 2 | [`release/1.0.1/`](release/1.0.1/) |
 
@@ -195,7 +196,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 # or
 adb install -r app/build/outputs/apk/release/app-release.apk
 # or the published build
-adb install -r release/1.0.2/apkat-app-1.0.2.apk
+adb install -r release/1.0.3/apkat-app-1.0.3.apk
 ```
 
 Or copy the APK to the device and open it (allow "Install unknown apps" for the file manager).
