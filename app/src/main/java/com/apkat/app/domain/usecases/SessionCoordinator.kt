@@ -4,13 +4,10 @@ import com.apkat.app.data.firebase.ConnectionManager
 import com.apkat.app.data.firebase.PresenceManager
 import com.apkat.app.data.firebase.ServerClock
 import com.apkat.app.data.repository.AuthRepository
-import com.apkat.app.data.repository.CommandRepository
 import com.apkat.app.data.repository.LocalStore
 import com.apkat.app.data.repository.PermissionReportRepository
 import com.apkat.app.data.repository.RegistryRepository
 import com.apkat.app.data.repository.UserRepository
-import com.apkat.app.domain.models.Command
-import com.apkat.app.domain.models.CommandStatus
 import com.apkat.app.domain.models.ConsentStatus
 import com.apkat.app.domain.models.PermissionCheck
 import com.apkat.app.domain.models.RegistryEntry
@@ -21,7 +18,6 @@ import com.apkat.app.utils.SafeLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +47,6 @@ class SessionCoordinator(
     private val users: UserRepository,
     private val registryRepo: RegistryRepository,
     private val reportRepo: PermissionReportRepository,
-    private val commandRepo: CommandRepository,
     private val reportUseCase: ReportPermissionStatusesUseCase,
     private val features: FeatureController,
     private val sharing: DataSharingManager,
@@ -79,9 +74,6 @@ class SessionCoordinator(
     private val _consent = MutableStateFlow<RemoteConsent?>(null)
     val consent: StateFlow<RemoteConsent?> = _consent.asStateFlow()
 
-    private val _commands = MutableStateFlow<List<Command>>(emptyList())
-    /** Active commands to show, oldest first, already delivered and not expired. */
-    val activeCommands: StateFlow<List<Command>> = _commands.asStateFlow()
 
     private val _reportError = MutableStateFlow<String?>(null)
     val reportError: StateFlow<String?> = _reportError.asStateFlow()
@@ -89,14 +81,12 @@ class SessionCoordinator(
     private val _lastReportAt = MutableStateFlow<Long?>(null)
     val lastReportAt: StateFlow<Long?> = _lastReportAt.asStateFlow()
 
-    private val handledReceipts = mutableSetOf<String>()
 
     @Synchronized
     fun start(uid: String) {
         if (this.uid == uid && job?.isActive == true) return
         job?.cancel()
         this.uid = uid
-        handledReceipts.clear()
         reportUseCase.reset()
         ServerClock.start()
         if (connection.isForeground) presence.start(uid)
@@ -208,23 +198,6 @@ class SessionCoordinator(
         requestRecheck()
     }
 
-    suspend fun respondToCommand(
-        command: Command,
-        approved: Boolean,
-        onSyncComplete: (AppError?) -> Unit = {},
-    ) {
-        val id = uid ?: throw AppError.AuthExpired()
-        if (command.isExpired(ServerClock.now())) {
-            runCatching { commandRepo.expire(id, command.id) }
-            _commands.value = _commands.value.filterNot { it.id == command.id }
-            throw AppError.Invalid("This request has expired.")
-        }
-        // Queue locally and dismiss immediately; Firebase reports the eventual server result
-        // through the callback without holding this UI coroutine open.
-        commandRepo.respond(id, command.id, approved, onSyncComplete)
-        _commands.value = _commands.value.filterNot { it.id == command.id }
-    }
-
     /** Waits for the first loaded registry (bounded), for flows that need an entry right away. */
     suspend fun awaitRegistry(): List<RegistryEntry>? =
         kotlinx.coroutines.withTimeoutOrNull(10_000) {
@@ -242,7 +215,6 @@ class SessionCoordinator(
         _registry.value = RegistryState.Loading
         _remote.value = null
         _checks.value = emptyMap()
-        _commands.value = emptyList()
         _consent.value = null
         _reportError.value = null
         features.clear()
