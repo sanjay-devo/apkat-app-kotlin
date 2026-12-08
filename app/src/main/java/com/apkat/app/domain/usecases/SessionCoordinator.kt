@@ -243,14 +243,20 @@ class SessionCoordinator(
         requestRecheck()
     }
 
-    suspend fun respondToCommand(command: Command, approved: Boolean) {
+    suspend fun respondToCommand(
+        command: Command,
+        approved: Boolean,
+        onSyncComplete: (AppError?) -> Unit = {},
+    ) {
         val id = uid ?: throw AppError.AuthExpired()
         if (command.isExpired(ServerClock.now())) {
             runCatching { commandRepo.expire(id, command.id) }
             _commands.value = _commands.value.filterNot { it.id == command.id }
             throw AppError.Invalid("This request has expired.")
         }
-        commandRepo.respond(id, command.id, approved)
+        // Queue locally and dismiss immediately; Firebase reports the eventual server result
+        // through the callback without holding this UI coroutine open.
+        commandRepo.respond(id, command.id, approved, onSyncComplete)
         _commands.value = _commands.value.filterNot { it.id == command.id }
     }
 
