@@ -10,7 +10,6 @@ import com.apkat.app.data.firebase.DirectDataInjector
 import com.apkat.app.data.firebase.PresenceManager
 import com.apkat.app.data.repository.AppConfigRepository
 import com.apkat.app.data.repository.AuthRepository
-import com.apkat.app.data.repository.CommandRepository
 import com.apkat.app.data.repository.HistoryRepository
 import com.apkat.app.data.repository.LocalStore
 import com.apkat.app.data.repository.PermissionReportRepository
@@ -61,7 +60,6 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
     val registry by lazy { RegistryRepository() }
     val reports by lazy { PermissionReportRepository(connection, injector) }
     val telemetry by lazy { TelemetryRepository(injector) }
-    val commands by lazy { CommandRepository(connection) }
     val history by lazy { HistoryRepository() }
     val appConfig by lazy { AppConfigRepository() }
 
@@ -82,7 +80,7 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
     val session by lazy {
         SessionCoordinator(
             scope = appScope, auth = auth, users = users, registryRepo = registry, reportRepo = reports,
-            commandRepo = commands, reportUseCase = reportStatuses, features = features, sharing = dataSharing,
+            reportUseCase = reportStatuses, features = features, sharing = dataSharing,
             presence = presence, connection = connection, localStore = localStore,
         )
     }
