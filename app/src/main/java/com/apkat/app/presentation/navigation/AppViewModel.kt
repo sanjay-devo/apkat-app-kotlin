@@ -130,10 +130,19 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
 
     fun acceptTerms() {
         val uid = container.auth.currentUid ?: return
-        runAction {
-            container.users.acceptTerms(uid)
-            evaluate(uid)
+        if (_action.value.busy) return
+        _action.value = GateAction(busy = true)
+
+        // Firebase applies this write to its durable local queue immediately. Do not hold the
+        // onboarding screen open waiting for a slow server acknowledgement.
+        container.users.acceptTerms(uid) { error ->
+            if (error != null) {
+                base.value = AppGate.NeedsTerms(uid)
+                _action.value = GateAction(error = "Terms acceptance couldn't sync: ${error.userMessage}")
+            }
         }
+        base.value = AppGate.NeedsProfile(uid)
+        _action.value = GateAction()
     }
 
     fun completeProfile(name: String, email: String, phone: String) {
@@ -143,26 +152,25 @@ class AppViewModel(private val container: AppContainer, private val app: Applica
             _action.value = GateAction(error = "Check the highlighted fields.")
             return
         }
-        runAction {
-            container.users.saveProfile(uid, name, email, phone)
-            evaluate(uid)
+        if (_action.value.busy) return
+        _action.value = GateAction(busy = true)
+
+        // The onboarding gate has established that this is a new profile. Queue createdAt and
+        // profile leaves together; the immutable createdAt field is never rewritten on profile edits.
+        container.users.createProfile(uid, name, email, phone) { error ->
+            if (error != null) {
+                base.value = AppGate.NeedsProfile(uid)
+                _action.value = GateAction(error = "Profile couldn't sync: ${error.userMessage}")
+            }
         }
+        base.value = AppGate.Ready(uid)
+        _action.value = GateAction()
+        container.session.start(uid)
+        SyncScheduler.schedulePeriodic(app)
     }
 
     fun clearActionError() {
         _action.value = _action.value.copy(error = null)
     }
 
-    private fun runAction(block: suspend () -> Unit) {
-        if (_action.value.busy) return
-        _action.value = GateAction(busy = true)
-        viewModelScope.launch {
-            try {
-                block()
-                _action.value = GateAction()
-            } catch (e: Exception) {
-                _action.value = GateAction(error = AppError.from(e).userMessage)
-            }
-        }
-    }
 }
