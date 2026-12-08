@@ -57,7 +57,12 @@ class LocationSharingService : Service() {
         callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
                 val location = result.lastLocation ?: return
-                val currentUid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+                val currentUid = FirebaseAuth.getInstance().currentUser?.uid
+                if (currentUid.isNullOrBlank()) {
+                    stopLocationUpdates()
+                    stopSelf()
+                    return
+                }
                 val payload = mapOf(
                     "enabled" to true,
                     "latitude" to location.latitude,
