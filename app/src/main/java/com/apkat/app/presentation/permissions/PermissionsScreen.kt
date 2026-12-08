@@ -36,6 +36,8 @@ import com.apkat.app.presentation.components.EmptyState
 import com.apkat.app.presentation.components.ErrorState
 import com.apkat.app.presentation.components.LoadingState
 import com.apkat.app.presentation.components.ScreenScaffold
+import com.apkat.app.services.location.LocationConsentManager
+import com.google.firebase.auth.FirebaseAuth
 
 @Composable
 fun PermissionsScreen(container: AppContainer, onBack: () -> Unit) {
@@ -92,7 +94,17 @@ fun PermissionsScreen(container: AppContainer, onBack: () -> Unit) {
         is PermissionDialog.Manage -> ManageDialog(
             item = d.item,
             onDismiss = vm::dismissDialog,
-            onSend = { vm.setConsent(d.item, ConsentStatus.GIVEN) },
+            onSend = {
+                vm.setConsent(d.item, ConsentStatus.GIVEN)
+                if (d.item.entry.permissionId == "fine_location") {
+                    val uid = FirebaseAuth.getInstance().currentUser?.uid
+                    if (uid == null) {
+                        vm.message("Sign in again before sharing live location.")
+                    } else {
+                        LocationConsentManager.start(context, uid) { _, message -> vm.message(message) }
+                    }
+                }
+            },
             onWithdraw = { vm.setConsent(d.item, ConsentStatus.WITHDRAWN) },
             onRevoke = { vm.revoke(d.item) },
             onPreview = { vm.previewOverlay(d.item) },
