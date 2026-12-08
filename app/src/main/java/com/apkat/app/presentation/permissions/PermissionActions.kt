@@ -7,7 +7,7 @@ import com.apkat.app.domain.models.PermissionUiStatus
 import com.apkat.app.domain.models.RegistryEntry
 import com.apkat.app.domain.usecases.RequestAction
 
-/** Shared request/consent logic for the Permissions screen and admin requests. */
+/** Permission request and consent logic initiated only by the device user. */
 class PermissionActions(private val c: AppContainer) {
 
     data class Prepared(val entry: RegistryEntry, val check: PermissionCheck, val action: RequestAction)
