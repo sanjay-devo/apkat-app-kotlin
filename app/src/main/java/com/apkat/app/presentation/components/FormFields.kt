@@ -73,7 +73,7 @@ fun ProfileFields(
         LabeledField(
             phone, onPhone, "Phone (optional)",
             error = if (showErrors) errors.phone else null,
-            supporting = "Include your country code, e.g. +91 90000 00001",
+            supporting = "Include your country calling code, e.g. +1 202 555 0123",
             keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done, onDone = onDone, enabled = enabled, maxLength = 32,
         )
     }
