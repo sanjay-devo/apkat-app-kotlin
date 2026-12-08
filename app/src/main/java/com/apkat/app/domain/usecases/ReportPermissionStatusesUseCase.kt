@@ -7,6 +7,7 @@ import com.apkat.app.domain.models.DeviceStatus
 import com.apkat.app.domain.models.PermissionCheck
 import com.apkat.app.domain.models.RegistryEntry
 import com.apkat.app.domain.models.RemotePermissionState
+import com.apkat.app.utils.AppError
 import com.apkat.app.utils.SafeLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -77,6 +78,7 @@ class ReportPermissionStatusesUseCase(
         entry: RegistryEntry,
         remote: RemotePermissionState?,
         consent: ConsentStatus,
+        onSyncComplete: (AppError?) -> Unit = {},
     ) = mutex.withLock {
         if (remote?.consent == consent) return@withLock
         val check = handlers.check(entry, remote?.deviceStatus)
@@ -91,6 +93,7 @@ class ReportPermissionStatusesUseCase(
             consent = consent,
             previousStatus = remote?.deviceStatus,
             previousConsent = remote?.consent,
+            onComplete = onSyncComplete,
         )
         recentlyWritten[entry.permissionId] = status to System.currentTimeMillis()
     }
