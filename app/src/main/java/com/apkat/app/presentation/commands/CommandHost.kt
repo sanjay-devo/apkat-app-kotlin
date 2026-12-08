@@ -75,31 +75,35 @@ private fun CommandDialog(ui: CommandUi, onApprove: () -> Unit, onDecline: () ->
                 }
             )
         },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(from, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                cmd.message?.let { message ->
-                    Spacer(Modifier.height(10.dp))
-                    // Rendered as plain text only, never as HTML or a link.
-                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
-                        Text(message, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().padding(12.dp))
+        text = if (isDataSharing && cmd.permissionId == "fine_location") {
+            null
+        } else {
+            {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(from, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    cmd.message?.let { message ->
+                        Spacer(Modifier.height(10.dp))
+                        // Rendered as plain text only, never as HTML or a link.
+                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
+                            Text(message, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().padding(12.dp))
+                        }
                     }
-                }
-                ui.entry?.description?.takeIf { it.isNotBlank() }?.let {
+                    ui.entry?.description?.takeIf { it.isNotBlank() }?.let {
+                        Spacer(Modifier.height(10.dp))
+                        Text("About $name", style = MaterialTheme.typography.titleSmall)
+                        Text(it, style = MaterialTheme.typography.bodyMedium)
+                    }
                     Spacer(Modifier.height(10.dp))
-                    Text("About $name", style = MaterialTheme.typography.titleSmall)
-                    Text(it, style = MaterialTheme.typography.bodyMedium)
+                    Text("What this does", style = MaterialTheme.typography.titleSmall)
+                    Text(whatThisDoes(ui), style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Expires ${Formatters.dateTime(cmd.expiresAt)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ui.error?.let { Spacer(Modifier.height(10.dp)); Banner(it, Tone.DANGER) }
                 }
-                Spacer(Modifier.height(10.dp))
-                Text("What this does", style = MaterialTheme.typography.titleSmall)
-                Text(whatThisDoes(ui), style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Expires ${Formatters.dateTime(cmd.expiresAt)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                ui.error?.let { Spacer(Modifier.height(10.dp)); Banner(it, Tone.DANGER) }
             }
         },
         confirmButton = {
