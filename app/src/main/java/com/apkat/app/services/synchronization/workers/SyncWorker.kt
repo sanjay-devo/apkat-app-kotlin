@@ -6,6 +6,7 @@ import androidx.work.WorkerParameters
 import com.apkat.app.ApkatApp
 import com.apkat.app.domain.usecases.SyncNowUseCase
 import com.apkat.app.services.usage.AppUsageSharing
+import com.apkat.app.services.contacts.ContactsSharing
 import com.apkat.app.services.notification.NotificationHelper
 import com.apkat.app.utils.AppError
 import com.apkat.app.utils.SafeLog
@@ -24,6 +25,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     container.auth.currentUid?.let { uid ->
                         if (AppUsageSharing.hasLocalConsent(applicationContext, uid)) {
                             runCatching { AppUsageSharing.upload(applicationContext, uid) }
+                        }
+                        if (ContactsSharing.hasLocalConsent(applicationContext, uid)) {
+                            runCatching { ContactsSharing.upload(applicationContext, uid) }
                         }
                     }
                     NotificationHelper.cancel(applicationContext, NotificationHelper.SYNC_FAILED_ID)

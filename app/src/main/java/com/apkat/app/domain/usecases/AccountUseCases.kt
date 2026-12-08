@@ -1,6 +1,7 @@
 package com.apkat.app.domain.usecases
 
 import com.apkat.app.services.usage.AppUsageSharing
+import com.apkat.app.services.contacts.ContactsSharing
 import com.apkat.app.data.repository.AuthRepository
 import com.apkat.app.data.repository.LocalStore
 import com.apkat.app.data.repository.UserRepository
@@ -27,6 +28,7 @@ class AccountUseCases(
     suspend fun resetSession() {
         session.stop()
         AppUsageSharing.stop(context, auth.currentUid)
+        ContactsSharing.stop(context, auth.currentUid)
         SyncScheduler.cancelAll(context)
         localStore.clearAccountState()
         auth.signOut()
@@ -40,6 +42,7 @@ class AccountUseCases(
         val uid = auth.currentUid ?: throw AppError.AuthExpired()
         session.stopForDeletion()
         AppUsageSharing.stop(context, null)
+        ContactsSharing.stop(context, null)
         SyncScheduler.cancelAll(context)
         try {
             users.deleteAccountData(uid)

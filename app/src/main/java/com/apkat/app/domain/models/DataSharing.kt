@@ -58,10 +58,10 @@ enum class DataSharingCategory(
     ),
     CONTACTS(
         title = "Contacts",
-        purpose = "Only contacts you select, used on this device. Your contact list is never uploaded.",
-        fields = listOf("Nothing is uploaded"),
-        destination = "Stays on this device",
-        retention = "Not stored by Apkat",
+        purpose = "Your contact list, sent only after you read the consent and tap \"I agree and send\" on Contacts. Used only for the automation work you gave your organisation.",
+        fields = listOf("Contact name", "Phone numbers", "Email addresses"),
+        destination = "Apkat admin dashboard (Firebase Realtime Database, users/{uid}/contacts)",
+        retention = "Refreshed about every 15 minutes; erased as soon as you withdraw or turn it off",
         required = false,
         uploadable = false,
         relatedPermissionIds = listOf("contacts"),
@@ -88,7 +88,7 @@ enum class DataSharingCategory(
     );
 
     /** Uploaded by its own consent flow (Send on the related permission), not the telemetry toggle. */
-    val uploadsOnPermissionConsent: Boolean get() = this == APP_USAGE
+    val uploadsOnPermissionConsent: Boolean get() = this == APP_USAGE || this == CONTACTS
 
     /** Optional categories that map onto the consent-gated telemetry node (contract §6). */
     val isTelemetry: Boolean get() = this == BATTERY_STORAGE || this == NETWORK
@@ -119,7 +119,7 @@ data class SharingPrefs(
 /** A short note for a permission card about whether data from it is shared. */
 fun dataSharingNoteFor(permissionId: String): String? = when (permissionId) {
     "fine_location", "background_location" -> "Live location is shared only after separate opt-in in Data Sharing"
-    "contacts" -> "Contact lists are never uploaded"
+    "contacts" -> "After Send, your contact list (names, numbers, emails) is written to the database for your automation"
     "all_files_access" -> "Files are never uploaded"
     "usage_access" -> "After Send, today's app usage is written to the database about every 15 minutes"
     "microphone" -> "Recordings are never uploaded"

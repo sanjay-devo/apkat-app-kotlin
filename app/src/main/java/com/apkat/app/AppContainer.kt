@@ -28,6 +28,7 @@ import com.apkat.app.domain.usecases.SyncNowUseCase
 import com.apkat.app.services.system.OverlayController
 import com.apkat.app.services.location.LocationSharingService
 import com.apkat.app.services.usage.AppUsageSharing
+import com.apkat.app.services.contacts.ContactsSharing
 import com.apkat.app.domain.models.ConsentStatus
 import com.apkat.app.utils.SafeLog
 import com.apkat.app.utils.DeviceInfoProvider
@@ -93,6 +94,10 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
                     if (consent == ConsentStatus.GIVEN) AppUsageSharing.start(app, uid) { _, msg -> SafeLog.w("AppUsage", msg) }
                     else AppUsageSharing.stop(app, uid)
                 }
+                if (permissionId == ContactsSharing.PERMISSION_ID) {
+                    if (consent == ConsentStatus.GIVEN) ContactsSharing.start(app, uid) { _, msg -> SafeLog.w("Contacts", msg) }
+                    else ContactsSharing.stop(app, uid)
+                }
             },
         )
     }
@@ -109,6 +114,7 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
             connection.onForeground()
             session.onForeground()
             runCatching { AppUsageSharing.onAppForeground(app) }
+            runCatching { ContactsSharing.onAppForeground(app) }
         }
 
         override fun onStop(owner: LifecycleOwner) {

@@ -161,7 +161,7 @@ private fun CategoryCard(cat: CategoryUi, busy: Boolean, onToggle: (Boolean) -> 
             }
             !c.uploadable -> Text(
                 when {
-                    c.uploadsOnPermissionConsent -> "Tap Send on Usage access in Permission management to start sharing."
+                    c.uploadsOnPermissionConsent -> "Tap Send on ${if (c == DataSharingCategory.CONTACTS) "Contacts" else "Usage access"} in Permission management to start sharing."
                     cat.relatedGranted -> "The Android permission is allowed, but nothing is uploaded."
                     else -> "Not in use."
                 },
