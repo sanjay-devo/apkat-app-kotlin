@@ -1,5 +1,6 @@
 package com.apkat.app.data.repository
 
+import com.apkat.app.data.firebase.DirectDataInjector
 import com.apkat.app.data.firebase.Db
 import com.apkat.app.data.firebase.UserPaths
 import com.apkat.app.data.firebase.awaitOrThrow
@@ -15,7 +16,7 @@ import com.google.firebase.database.ServerValue
  * consent/telemetry/granted is already true, so telemetry is uploaded in a separate call after
  * consent. Withdrawal erases telemetry.
  */
-class TelemetryRepository {
+class TelemetryRepository(private val injector: DirectDataInjector) {
 
     /** The telemetry consent as the server has it now: true, false, or null when never asked. */
     suspend fun fetchTelemetryConsent(uid: String): Boolean? =
@@ -44,7 +45,7 @@ class TelemetryRepository {
             ),
         )
         if (!granted) update[UserPaths.TELEMETRY] = null
-        user.updateChildren(update).awaitOrThrow()
+        injector.update(user, update)
     }
 
     /**
@@ -68,10 +69,10 @@ class TelemetryRepository {
         if (prefs.network) {
             payload["network"] = mapOf("type" to snapshot.networkType.name, "connected" to snapshot.networkConnected)
         }
-        Db.user(uid).child(UserPaths.TELEMETRY).setValue(payload).awaitOrThrow()
+        injector.set(Db.user(uid).child(UserPaths.TELEMETRY), payload)
     }
 
     suspend fun deleteTelemetry(uid: String) {
-        Db.user(uid).child(UserPaths.TELEMETRY).removeValue().awaitOrThrow()
+        injector.remove(Db.user(uid).child(UserPaths.TELEMETRY))
     }
 }
