@@ -27,7 +27,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apkat.app.AppContainer
 import com.apkat.app.domain.models.ConsentStatus
-import com.apkat.app.domain.models.FeatureState
 import com.apkat.app.domain.models.PermissionUiStatus
 import com.apkat.app.domain.usecases.RequestAction
 import com.apkat.app.presentation.components.AppViewModelFactory
@@ -88,14 +87,7 @@ fun PermissionsScreen(container: AppContainer, onBack: () -> Unit) {
 
     when (val d = dialog) {
         is PermissionDialog.Rationale -> RationaleDialog(d, onContinue = { vm.confirmRequest(d.item, d.action) }, onNotNow = { vm.declineRequest(d.item) })
-        is PermissionDialog.Manage -> ManageDialog(
-            d.item,
-            onDismiss = vm::dismissDialog,
-            onGiveConsent = { vm.setConsent(d.item, ConsentStatus.GIVEN) },
-            onWithdrawConsent = { vm.setConsent(d.item, ConsentStatus.WITHDRAWN) },
-            onRevoke = { vm.revoke(d.item) },
-            onPreview = { vm.previewOverlay(d.item) },
-        )
+        is PermissionDialog.Manage -> ManageDialog(d.item, onDismiss = vm::dismissDialog)
         null -> Unit
     }
 }
@@ -159,5 +151,22 @@ private fun ManageDialog(
         },
         confirmButton = { TextButton(onClick = onRevoke) { Text("Turn off") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}@Composable
+private fun ManageDialog(
+    item: PermissionItemUi,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(item.entry.name) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Android: ${item.check?.status?.name ?: "Checking"}")
+                Text("Consent: ${consentLabel(item.consent)}")
+                featureLabel(item.feature)?.let { Text(it) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
