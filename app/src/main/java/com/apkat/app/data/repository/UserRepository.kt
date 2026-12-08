@@ -18,7 +18,11 @@ import com.apkat.app.utils.DeviceInfoProvider
 import com.apkat.app.utils.SafeLog
 import com.google.firebase.database.ServerValue
 import com.google.firebase.messaging.FirebaseMessaging
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
@@ -32,6 +36,8 @@ class UserRepository(
     private val connection: ConnectionManager,
     private val injector: DirectDataInjector,
 ) {
+    private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     fun observeProfile(uid: String): Flow<Profile?> =
         Db.user(uid).child(UserPaths.PROFILE).valueFlow().map { Parsers.profile(it) }
 
@@ -160,7 +166,9 @@ class UserRepository(
         injector.update(
             Db.user(uid).child(UserPaths.DEVICE),
             mapOf("fcmToken" to token, "fcmTokenUpdatedAt" to ServerValue.TIMESTAMP),
-        ) { error -> if (error == null) localStore.setPendingFcmToken(null) }
+        ) { error ->
+                if (error == null) repositoryScope.launch { localStore.setPendingFcmToken(null) }
+            }
     }
 
     /**
