@@ -26,7 +26,6 @@ import com.apkat.app.presentation.activity.ActivityHistoryScreen
 import com.apkat.app.presentation.advanced.AdvancedSettingsScreen
 import com.apkat.app.presentation.advanced.AppInfoScreen
 import com.apkat.app.presentation.advanced.SyncStatusScreen
-import com.apkat.app.presentation.commands.CommandHost
 import com.apkat.app.presentation.components.Banner
 import com.apkat.app.presentation.components.Tone
 import com.apkat.app.presentation.data_sharing.DataSharingScreen
@@ -71,7 +70,7 @@ fun MainScaffold(container: AppContainer, deepLinks: MutableStateFlow<DeepLink?>
         val link = pendingLink ?: return@LaunchedEffect
         deepLinks.value = null
         when (link) {
-            is DeepLink.CommandLink -> nav.switchTab(Routes.HOME_GRAPH) // CommandHost shows the request.
+            is DeepLink.CommandLink -> nav.switchTab(Routes.HOME_GRAPH)
             is DeepLink.Open -> when (link.section) {
                 DeepLink.Section.HOME -> nav.switchTab(Routes.HOME_GRAPH)
                 DeepLink.Section.SETTINGS -> nav.openSettings()
@@ -137,6 +136,4 @@ fun MainScaffold(container: AppContainer, deepLinks: MutableStateFlow<DeepLink?>
         }
     }
 
-    // Admin requests are shown over any screen, one at a time.
-    CommandHost(container)
 }
