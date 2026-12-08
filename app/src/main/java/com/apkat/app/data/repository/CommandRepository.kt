@@ -69,6 +69,8 @@ class CommandRepository(private val connection: ConnectionManager) {
             CommandStatus.EXPIRED -> throw AppError.Invalid("This request has expired.")
             CommandStatus.CANCELLED -> throw AppError.Invalid("This request was cancelled.")
             CommandStatus.PENDING, CommandStatus.DELIVERED -> Unit
+            CommandStatus.USER_APPROVED, CommandStatus.USER_DENIED ->
+                throw AppError.Invalid("This request has already been answered.")
         }
 
         connection.withConnection {
@@ -118,6 +120,8 @@ class CommandRepository(private val connection: ConnectionManager) {
             CommandStatus.EXPIRED -> throw AppError.Invalid("This request has expired.")
             CommandStatus.CANCELLED -> throw AppError.Invalid("This request was cancelled.")
             CommandStatus.PENDING, CommandStatus.DELIVERED -> throw AppError.Timeout()
+            CommandStatus.USER_APPROVED, CommandStatus.USER_DENIED ->
+                throw AppError.Invalid("This request has already been answered.")
         }
     }
 
