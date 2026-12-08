@@ -59,10 +59,14 @@ class TelemetrySharingService : Service() {
             try {
                 while (isActive) {
                     val prefs = container.localStore.sharing.first()
-                    val consent = container.session.consent.value?.telemetryGranted == true
-                    if (!prefs.anyTelemetry || !consent || FirebaseAuth.getInstance().currentUser?.uid != uid) {
+                    val consent = container.session.consent.value?.telemetryGranted
+                    if (!prefs.anyTelemetry || consent == false || FirebaseAuth.getInstance().currentUser?.uid != uid) {
                         stopSelf()
                         break
+                    }
+                    if (consent == null) {
+                        delay(INTERVAL_MS)
+                        continue
                     }
                     try {
                         // A single atomic telemetry node write contains battery/storage/network.
