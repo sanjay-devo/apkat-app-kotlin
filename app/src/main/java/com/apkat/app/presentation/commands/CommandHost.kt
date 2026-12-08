@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apkat.app.AppContainer
 import com.apkat.app.domain.models.CommandType
+import com.apkat.app.domain.models.dataSharingNoteFor
 import com.apkat.app.domain.usecases.RequestAction
 import com.apkat.app.presentation.components.AppViewModelFactory
 import com.apkat.app.presentation.components.Banner
@@ -59,12 +60,21 @@ private fun CommandDialog(ui: CommandUi, onApprove: () -> Unit, onDecline: () ->
     val cmd = ui.command
     val name = ui.entry?.name ?: cmd.permissionId
     val isExplanation = cmd.type == CommandType.SHOW_EXPLANATION
+    val isDataSharing = cmd.type == CommandType.REQUEST_DATA_SHARING
     val from = cmd.requestedByEmail?.takeIf { it.isNotBlank() }?.let { "From $it" } ?: "From your organisation"
 
     AlertDialog(
         onDismissRequest = { if (!ui.busy) onLater() },
         properties = DialogProperties(dismissOnClickOutside = false),
-        title = { Text(if (isExplanation) "Information about $name" else "Request: allow $name?") },
+        title = {
+            Text(
+                when {
+                    isExplanation -> "Information about $name"
+                    isDataSharing -> "Request: share $name data?"
+                    else -> "Request: allow $name?"
+                }
+            )
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(from, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -95,14 +105,18 @@ private fun CommandDialog(ui: CommandUi, onApprove: () -> Unit, onDecline: () ->
         confirmButton = {
             val label = when {
                 isExplanation -> "Got it"
+                isDataSharing -> "Agree"
                 ui.unavailable -> "Close"
                 ui.alreadyGranted -> "OK"
                 else -> "Continue"
             }
-            TextButton(onClick = if (!isExplanation && ui.unavailable) onDecline else onApprove, enabled = !ui.busy) { Text(label) }
+            TextButton(
+                onClick = if (!isExplanation && !isDataSharing && ui.unavailable) onDecline else onApprove,
+                enabled = !ui.busy,
+            ) { Text(label) }
         },
         dismissButton = {
-            if (isExplanation || (!ui.unavailable && !ui.alreadyGranted)) {
+            if (isExplanation || isDataSharing || (!ui.unavailable && !ui.alreadyGranted)) {
                 TextButton(onClick = if (isExplanation) onLater else onDecline, enabled = !ui.busy) {
                     Text(if (isExplanation) "Later" else "Decline")
                 }
@@ -114,6 +128,13 @@ private fun CommandDialog(ui: CommandUi, onApprove: () -> Unit, onDecline: () ->
 private fun whatThisDoes(ui: CommandUi): String {
     if (ui.command.type == CommandType.SHOW_EXPLANATION) {
         return "This is information only. Nothing on your device changes."
+    }
+    if (ui.command.type == CommandType.REQUEST_DATA_SHARING) {
+        val name = ui.entry?.name ?: ui.command.permissionId
+        val note = dataSharingNoteFor(ui.command.permissionId)?.let { " $it." }.orEmpty()
+        return "Your organisation asks you to share $name data. This is a separate choice from any Android " +
+            "permission: no permission is requested and nothing on your device changes. Your answer is sent to " +
+            "your organisation, and this version of Apkat does not upload any $name data.$note"
     }
     if (ui.entry == null) return "This permission isn't offered by the app anymore, so nothing can be changed."
     if (ui.unavailable) {

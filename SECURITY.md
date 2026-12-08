@@ -23,7 +23,7 @@ Apkat for Android mirrors the dashboard's data-minimisation model. These are har
 - A transparent Activity history screen shows everything the device reported.
 
 **Engineering**
-- No service-account keys, FCM server keys or admin credentials in the APK. `google-services.json` and signing keys are git-ignored and supplied by the owner.
+- No service-account keys, FCM server keys or admin credentials in the APK. Signing keys and their passwords are git-ignored and held by the owner. `app/google-services.json` is committed by the owner's choice: it holds only public Firebase client identifiers, and data access is enforced by the Realtime Database Security Rules.
 - Release builds use R8 and strip debug logs; logs never contain personal data in any build.
 - Cleartext traffic is disabled; app data is excluded from cloud backup and device transfer.
 - All database data is parsed with validating, length-capping parsers; admin message text is rendered as plain text only.

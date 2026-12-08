@@ -6,6 +6,8 @@ build/
 captures/
 *.apk
 *.aab
+!release/**/*.apk
+!release/**/*.aab
 output-metadata.json
 
 # Local machine config
@@ -15,8 +17,8 @@ local.properties
 .DS_Store
 
 # Secrets: never commit these
-google-services.json
-app/google-services.json
+# (app/google-services.json IS committed on purpose: it holds only public client config.
+#  Security comes from the Realtime Database rules, not from hiding this file.)
 *.keystore
 *.jks
 keystore.properties

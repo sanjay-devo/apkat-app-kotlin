@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "834314413139",
+    "firebase_url": "https://apkat-app-default-rtdb.firebaseio.com",
+    "project_id": "apkat-app",
+    "storage_bucket": "apkat-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:834314413139:android:205acd3c26a4b93b0bd2a6",
+        "android_client_info": {
+          "package_name": "com.apkat.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "834314413139-b2uu0d2hp3k68d2mn6cnu2banafammo6.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCX0dKo-pdM81tkGuHDowserl7YNZ1nAuQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "834314413139-b2uu0d2hp3k68d2mn6cnu2banafammo6.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

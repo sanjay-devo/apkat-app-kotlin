@@ -1,5 +1,7 @@
 package com.apkat.app
 
+import com.apkat.app.domain.models.CommandStatus
+import com.apkat.app.domain.models.CommandType
 import com.apkat.app.domain.models.ConsentStatus
 import com.apkat.app.domain.models.Contract
 import com.apkat.app.domain.models.DataSharingCategory
@@ -24,6 +26,14 @@ class ContractTest {
     fun enumsMatchDashboardContract() {
         assertEquals(listOf("GRANTED", "DENIED", "NOT_REQUESTED", "UNAVAILABLE"), DeviceStatus.entries.map { it.name })
         assertEquals(listOf("GIVEN", "DECLINED", "WITHDRAWN", "NOT_ASKED"), ConsentStatus.entries.map { it.name })
+        assertEquals(
+            listOf("PENDING", "DELIVERED", "USER_APPROVED", "USER_DENIED", "EXPIRED", "CANCELLED"),
+            CommandStatus.entries.map { it.name },
+        )
+        assertEquals(
+            listOf("REQUEST_PERMISSION", "SHOW_EXPLANATION", "REQUEST_DATA_SHARING"),
+            CommandType.entries.map { it.name },
+        )
     }
 
     @Test

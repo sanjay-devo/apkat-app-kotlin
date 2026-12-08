@@ -95,20 +95,25 @@ permissions; the registry seeds them disabled).
 ## Prerequisites
 
 - Android Studio Koala (2024.1.1) or newer, or the command line with **JDK 17** and the Android SDK (platform 34, build-tools 34).
-- Access to the Firebase project **apkat-app** (to download `google-services.json`).
+- `app/google-services.json` for Firebase project **apkat-app** is already committed (see §1).
 - Firebase Authentication with the **Email/Password** provider enabled (Firebase console → Authentication → Sign-in method).
 
-## 1. Add `google-services.json` (required, never committed)
+## 1. Firebase config (`app/google-services.json`, committed)
 
-1. Firebase console → project **apkat-app** → Project settings → *Your apps*.
-2. If there is no Android app with package **`com.apkat.app`**, click *Add app → Android*, enter `com.apkat.app`, and add your **SHA-1 and SHA-256** fingerprints (debug and release; see below).
-3. Download `google-services.json` and save it as **`app/google-services.json`**.
+`app/google-services.json` (project **apkat-app**, Android app **`com.apkat.app`**, RTDB
+`https://apkat-app-default-rtdb.firebaseio.com`) is committed on purpose. It contains only public
+client identifiers; access is enforced by the dashboard's Realtime Database Security Rules. To
+refresh it: Firebase console → project **apkat-app** → Project settings → *Your apps* → Android app
+`com.apkat.app` → download `google-services.json` into `app/`.
 
-The file is git-ignored. `app/google-services.json.template` shows the expected shape. Without the
-file the project still compiles, but the app shows a "Firebase is not configured" screen.
+**Register the signing fingerprints (manual step).** Firebase console → Project settings → *Your
+apps* → Android app `com.apkat.app` → *Add fingerprint*: add the release **SHA-1** and **SHA-256**
+(listed in [`release/1.0.1/RELEASE_NOTES.md`](release/1.0.1/RELEASE_NOTES.md)), plus your debug
+fingerprints if you build debug APKs. If you publish on Google Play with Play App Signing, also add
+the **App signing key** SHA-1/SHA-256 from Play Console → Setup → App integrity.
 
 Get the debug fingerprint with `./gradlew signingReport` (variant `debug`), and the release one with
-`keytool -list -v -keystore apkat-release.jks -alias apkat`.
+`keytool -list -v -keystore apkat-release.jks -alias apkat-release`.
 
 ## 2. Build
 
@@ -129,28 +134,49 @@ Get the debug fingerprint with `./gradlew signingReport` (variant `debug`), and 
 The Gradle wrapper (`gradlew`, `gradle/wrapper/gradle-wrapper.jar`, Gradle 8.7) is committed. If
 your environment strips binary files, regenerate it with a local Gradle: `gradle wrapper --gradle-version 8.7`.
 
-## 3. Create a signing keystore and sign releases
+## 3. Sign releases
+
+Releases (from 1.0.1) are signed with the **`apkat-release`** key (RSA 2048, valid 10000 days,
+`CN=Sanjay Kumar Vaishya, O=Apkat, C=IN`). The keystore and its password are held by the owner and
+are **never committed** (`*.jks`, `*.keystore` and `keystore.properties` are git-ignored). Every
+future update must be signed with this same key, so keep a safe backup: losing it means the
+installed app (and a Play listing) can no longer be updated.
+
+Supply the signing config with environment variables (preferred, e.g. CI):
 
 ```bash
-keytool -genkeypair -v -keystore apkat-release.jks -alias apkat \
-  -keyalg RSA -keysize 4096 -validity 10000
+export APKAT_KEYSTORE_FILE=/absolute/path/to/apkat-release.jks   # absolute, or relative to the repo root
+export APKAT_KEYSTORE_PASSWORD='…'
+export APKAT_KEY_ALIAS=apkat-release
+export APKAT_KEY_PASSWORD='…'
+./gradlew :app:testReleaseUnitTest :app:assembleRelease :app:bundleRelease
 ```
 
-Keep the keystore and its passwords **outside version control** (both are git-ignored) and back them
-up safely; losing them means you can no longer update the app. Then either create
-`keystore.properties` in the repo root:
+or with a git-ignored `keystore.properties` in the repo root (`storeFile`, `storePassword`,
+`keyAlias`, `keyPassword`; `storeFile` is resolved from the repo root). Values in
+`keystore.properties` take precedence over the environment. Without either, `assembleRelease`
+produces an unsigned `app-release-unsigned.apk`.
 
-```properties
-storeFile=apkat-release.jks
-storePassword=********
-keyAlias=apkat
-keyPassword=********
+Outputs: `app/build/outputs/apk/release/app-release.apk` and
+`app/build/outputs/bundle/release/app-release.aab`. Check the signature with
+`$ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk`.
+For Google Play with Play App Signing, upload the AAB; this key then acts as the upload key.
+
+To create a new key for a different app (never for updating this one):
+
+```bash
+keytool -genkeypair -v -keystore apkat-release.jks -storetype PKCS12 -alias apkat-release \
+  -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Your Name, O=Apkat, C=IN"
 ```
 
-or set environment variables (CI): `APKAT_KEYSTORE_FILE`, `APKAT_KEYSTORE_PASSWORD`,
-`APKAT_KEY_ALIAS`, `APKAT_KEY_PASSWORD`. `./gradlew assembleRelease` then produces
-`app/build/outputs/apk/release/app-release.apk`. Add the release SHA-1/SHA-256 to the Firebase
-Android app. For Play App Signing, upload the bundle signed with this upload key.
+## Releases
+
+Signed release builds are kept in [`release/`](release/), one folder per version, with the APK, the
+AAB, `SHA256SUMS.txt` and `RELEASE_NOTES.md` (including the signing certificate fingerprints).
+
+| Version | versionCode | Files |
+|---|---|---|
+| 1.0.1 | 2 | [`release/1.0.1/`](release/1.0.1/) |
 
 ## 4. Install
 
@@ -158,14 +184,16 @@ Android app. For Play App Signing, upload the bundle signed with this upload key
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 # or
 adb install -r app/build/outputs/apk/release/app-release.apk
+# or the published build
+adb install -r release/1.0.1/apkat-app-1.0.1.apk
 ```
 
 Or copy the APK to the device and open it (allow "Install unknown apps" for the file manager).
 
 ## What the repository owner must provide
 
-1. **`app/google-services.json`** for package `com.apkat.app` from project `apkat-app` (with debug + release SHA fingerprints registered).
-2. **A release signing keystore** and its passwords (`keystore.properties` or the `APKAT_*` environment variables).
+1. **Release SHA-1 and SHA-256 registered** on the Firebase Android app `com.apkat.app` (project `apkat-app`); `app/google-services.json` itself is committed.
+2. **The `apkat-release` keystore** and its password (`APKAT_*` environment variables or `keystore.properties`), kept outside the repository.
 3. **Email/Password sign-in enabled** in Firebase Authentication.
 4. *(Optional, for push)* a **Cloud Function** that sends a data-only FCM message `{ "commandId": "<id>" }` to `users/{uid}/device/fcmToken` when a command is created. Without it, requests still arrive whenever the app is open (live listener).
 5. *(Optional)* `systemSettings/public/minAppVersionCode` in the dashboard to force updates.

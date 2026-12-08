@@ -56,7 +56,13 @@ enum class CommandStatus {
 }
 
 enum class CommandType {
-    REQUEST_PERMISSION, SHOW_EXPLANATION;
+    REQUEST_PERMISSION, SHOW_EXPLANATION,
+
+    /**
+     * Asks the user to review and separately approve a data-sharing module (dashboard contract
+     * §8 / §12). It never launches an Android permission dialog and never changes consent itself.
+     */
+    REQUEST_DATA_SHARING;
 
     companion object {
         fun parse(value: Any?): CommandType? = entries.firstOrNull { it.name == value }

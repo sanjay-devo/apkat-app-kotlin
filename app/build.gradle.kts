@@ -7,9 +7,10 @@ plugins {
     alias(libs.plugins.google.services) apply false
 }
 
-// google-services.json is NOT committed (it carries the app's API key). Download it from the
-// Firebase console (project "apkat-app", Android app "com.apkat.app") into app/. Without it the
-// project still compiles, but the app shows a "Firebase is not configured" screen at runtime.
+// app/google-services.json is committed (Firebase project "apkat-app", Android app "com.apkat.app").
+// It contains only public client identifiers; access is enforced by the Realtime Database rules.
+// If it is missing, the project still compiles, but the app shows a "Firebase is not configured"
+// screen at runtime.
 if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 } else {
@@ -42,8 +43,8 @@ android {
         applicationId = "com.apkat.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
 
