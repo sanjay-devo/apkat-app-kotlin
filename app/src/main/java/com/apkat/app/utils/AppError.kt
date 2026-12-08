@@ -16,7 +16,9 @@ import java.util.concurrent.TimeoutException
 /** User-presentable errors. Messages never contain personal data or server internals. */
 sealed class AppError(val userMessage: String) : Exception(userMessage) {
     class Offline : AppError("You're offline. Check your connection and try again.")
-    class Timeout : AppError("The server didn't respond in time. Check your connection and try again.")
+    class Timeout : AppError(
+        "The server is taking longer than expected. Your change may still be syncing. Keep the app open and check again before trying again."
+    )
     class PermissionDenied : AppError("The server refused this change. If this keeps happening, close and reopen the app.")
     class AuthExpired : AppError("Your session ended. Reconnecting…")
     class RecentLoginRequired : AppError("Your session needs to be refreshed. Please try again.")
