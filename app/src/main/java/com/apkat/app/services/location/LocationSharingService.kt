@@ -12,6 +12,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.apkat.app.R
+import com.apkat.app.ApkatApp
 import com.apkat.app.data.firebase.Db
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -55,6 +56,9 @@ class LocationSharingService : Service() {
             return START_NOT_STICKY
         }
         startForeground(NOTIFICATION_ID, notification())
+        // ProcessLifecycleOwner marks the Activity backgrounded and normally takes RTDB offline.
+        // Hold an explicit connection lease for the lifetime of this foreground location service.
+        ApkatApp.containerOrNull(this)?.connection?.setLocationSharingActive(true)
         if (callback != null || consentListener != null) return START_STICKY
 
         // Android permission and actual location-sharing consent are separate choices.
@@ -158,6 +162,8 @@ class LocationSharingService : Service() {
 
     override fun onDestroy() {
         stopLocationUpdates()
+        // Release only this service's keep-alive; normal app foreground/write leases remain intact.
+        ApkatApp.containerOrNull(this)?.connection?.setLocationSharingActive(false)
         super.onDestroy()
     }
 
