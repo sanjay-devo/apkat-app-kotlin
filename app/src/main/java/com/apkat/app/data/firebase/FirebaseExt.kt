@@ -13,13 +13,19 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 
-const val DEFAULT_DB_TIMEOUT_MS = 15_000L
+/**
+ * Realtime Database writes wait for server acknowledgement while offline or on a weak mobile
+ * connection. Disk persistence is enabled in Db before any reference is created, so timing out
+ * this wait does not discard the queued write; Firebase replays it after reconnecting.
+ */
+const val DEFAULT_DB_TIMEOUT_MS = 30_000L
 
 private class Box<T>(val value: T)
 
 /**
- * Awaits a Firebase task with a timeout. Realtime Database writes do not fail when offline;
- * they wait for the server, so every awaited call is bounded to avoid an infinite spinner.
+ * Awaits a Firebase task with a bounded UI wait. A timeout is deliberately not treated as a
+ * cancelled/rejected database write: Realtime Database may still have it queued locally. Callers
+ * must not blindly repeat non-idempotent writes; observe/reload the server state before retrying.
  */
 suspend fun <T> Task<T>.awaitOrThrow(timeoutMs: Long = DEFAULT_DB_TIMEOUT_MS): T {
     val boxed = try {
