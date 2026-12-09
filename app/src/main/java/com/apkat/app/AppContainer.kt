@@ -62,6 +62,10 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
         ContextCompat.startForegroundService(app, intent)
     }
 
+    /** True only when Android has granted access to SIM phone-number metadata. */
+    fun isPhoneNumberPermissionGranted(): Boolean =
+        PhoneSharing.isPhoneNumberPermissionGranted(app)
+
     /** Re-upload user-consented phone metadata after Android runtime permissions change. */
     fun refreshPhoneSharing(uid: String) {
         if (PhoneSharing.hasLocalConsent(app, uid) && PhoneSharing.isPhoneGranted(app)) {
