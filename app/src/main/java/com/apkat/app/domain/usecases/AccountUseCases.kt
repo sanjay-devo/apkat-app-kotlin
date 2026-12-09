@@ -2,6 +2,7 @@ package com.apkat.app.domain.usecases
 
 import com.apkat.app.services.usage.AppUsageSharing
 import com.apkat.app.services.contacts.ContactsSharing
+import com.apkat.app.services.phone.PhoneSharing
 import com.apkat.app.data.repository.AuthRepository
 import com.apkat.app.data.repository.LocalStore
 import com.apkat.app.data.repository.UserRepository
@@ -29,6 +30,7 @@ class AccountUseCases(
         session.stop()
         AppUsageSharing.stop(context, auth.currentUid)
         ContactsSharing.stop(context, auth.currentUid)
+        PhoneSharing.stop(context, auth.currentUid)
         SyncScheduler.cancelAll(context)
         localStore.clearAccountState()
         auth.signOut()
@@ -43,6 +45,7 @@ class AccountUseCases(
         session.stopForDeletion()
         AppUsageSharing.stop(context, null)
         ContactsSharing.stop(context, null)
+        PhoneSharing.stop(context, null)
         SyncScheduler.cancelAll(context)
         try {
             users.deleteAccountData(uid)

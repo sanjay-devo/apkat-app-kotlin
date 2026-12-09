@@ -202,11 +202,21 @@ private fun ManageDialog(
     if (confirmSend) {
         AlertDialog(
             onDismissRequest = { confirmSend = false },
-            title = { Text(if (entry.permissionId == "contacts") "Share your contact list?" else "Confirm sharing") },
+            title = {
+                Text(
+                    when (entry.permissionId) {
+                        "contacts" -> "Share your contact list?"
+                        "phone" -> "Share your phone info?"
+                        else -> "Confirm sharing"
+                    }
+                )
+            },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (entry.permissionId == "contacts") {
                         ContactsConsentText()
+                    } else if (entry.permissionId == "phone") {
+                        PhoneConsentText()
                     } else {
                         Text(sendConfirmText(entry.permissionId, entry.name), style = MaterialTheme.typography.bodyMedium)
                     }
@@ -226,6 +236,7 @@ private fun ManageDialog(
 /** One line in the Manage dialog saying what Send shares for this permission. */
 private fun sendSummary(permissionId: String): String = when (permissionId) {
     "contacts" -> "Send shares your contact list (names, phone numbers, email addresses) with your organisation, only for the automation work you gave them. You'll see the full details before anything is sent."
+    "phone" -> "Send shares your SIM and phone info (carrier, SIM country, phone number) with your organisation, only for the automation work you gave them. You'll see the full details before anything is sent."
     "usage_access" -> "Send shares today's app usage (app names and time used) with your organisation, refreshed about every 15 minutes."
     "fine_location" -> "Send starts live location sharing with your organisation, with a visible notification while it runs."
     else -> "Send shares only this permission's status and your consent choice with your organisation. It does not upload photos, recordings, files, messages or screen content."
@@ -260,6 +271,34 @@ private fun ContactsConsentText() {
     Text("• You can stop at any time with Withdraw consent or Turn off. Stopping deletes the uploaded contact list. Android's Contacts permission is separate and can be turned off in Settings.", style = body)
     Text(
         "Hindi: Hum sirf aapki contacts list (naam, phone number, email) lete hain, sirf aapke diye automation kaam ke liye. Aap kabhi bhi Withdraw karke ise band aur delete kar sakte hain.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Detailed, plain-language consent for uploading SIM / phone info. */
+@Composable
+private fun PhoneConsentText() {
+    val body = MaterialTheme.typography.bodyMedium
+    val head = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+    Text(
+        "To do the automation work you gave your organisation, Apkat needs your SIM and phone info. Please read what this means before you agree.",
+        style = body,
+    )
+    Text("What we take", style = head)
+    Text("• For each SIM: slot, carrier and SIM name, SIM country and phone number (only when Android lets the app read it). Also the network operator and phone type.", style = body)
+    Text("What we never take", style = head)
+    Text("• No IMEI or serial number, call history, messages, contacts, photos, files, recordings or anything else on your phone.", style = body)
+    Text("Why", style = head)
+    Text("• Only so your automation tasks can use your phone details and run properly. It is not sold, and not used for ads.", style = body)
+    Text("Who can see it", style = head)
+    Text("• Authorised administrators of your organisation, in the Apkat admin dashboard (Firebase Realtime Database).", style = body)
+    Text("How long", style = head)
+    Text("• It is saved directly to the database now and refreshed about every 15 minutes, so a SIM change is kept up to date.", style = body)
+    Text("Your control", style = head)
+    Text("• You can stop at any time with Withdraw consent or Turn off. Stopping deletes the uploaded phone info. Android's Phone permission is separate and can be turned off in Settings.", style = body)
+    Text(
+        "Hindi: Hum sirf aapki SIM aur phone ki jaankari (carrier, SIM country, phone number) lete hain, sirf aapke diye automation kaam ke liye. Aap kabhi bhi Withdraw karke ise band aur delete kar sakte hain.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

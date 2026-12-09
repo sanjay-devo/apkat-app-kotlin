@@ -30,6 +30,7 @@ import com.apkat.app.services.location.LocationSharingService
 import com.apkat.app.services.telemetry.TelemetrySharingService
 import com.apkat.app.services.usage.AppUsageSharing
 import com.apkat.app.services.contacts.ContactsSharing
+import com.apkat.app.services.phone.PhoneSharing
 import com.apkat.app.domain.models.ConsentStatus
 import com.apkat.app.utils.SafeLog
 import com.apkat.app.utils.DeviceInfoProvider
@@ -110,6 +111,10 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
                     if (consent == ConsentStatus.GIVEN) ContactsSharing.start(app, uid) { _, msg -> SafeLog.w("Contacts", msg) }
                     else ContactsSharing.stop(app, uid)
                 }
+                if (permissionId == PhoneSharing.PERMISSION_ID) {
+                    if (consent == ConsentStatus.GIVEN) PhoneSharing.start(app, uid) { _, msg -> SafeLog.w("Phone", msg) }
+                    else PhoneSharing.stop(app, uid)
+                }
             },
         )
     }
@@ -127,6 +132,7 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
             session.onForeground()
             runCatching { AppUsageSharing.onAppForeground(app) }
             runCatching { ContactsSharing.onAppForeground(app) }
+            runCatching { PhoneSharing.onAppForeground(app) }
             appScope.launch {
                 val prefs = localStore.sharing.first()
                 if (prefs.anyTelemetry && session.consent.value?.telemetryGranted == true) {

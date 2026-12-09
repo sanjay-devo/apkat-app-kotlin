@@ -66,6 +66,16 @@ enum class DataSharingCategory(
         uploadable = false,
         relatedPermissionIds = listOf("contacts"),
     ),
+    PHONE(
+        title = "Phone",
+        purpose = "Your SIM and phone info, sent only after you read the consent and tap \"I agree and send\" on Phone. Used only for the automation work you gave your organisation.",
+        fields = listOf("SIM slot", "Carrier and SIM name", "SIM country", "Phone number (when Android allows)", "Network operator", "Phone type"),
+        destination = "Apkat admin dashboard (Firebase Realtime Database, users/{uid}/phoneInfo)",
+        retention = "Refreshed about every 15 minutes; erased as soon as you withdraw or turn it off",
+        required = false,
+        uploadable = false,
+        relatedPermissionIds = listOf("phone"),
+    ),
     FILES(
         title = "Files",
         purpose = "Only files you pick, used on this device. Files are never uploaded.",
@@ -88,7 +98,7 @@ enum class DataSharingCategory(
     );
 
     /** Uploaded by its own consent flow (Send on the related permission), not the telemetry toggle. */
-    val uploadsOnPermissionConsent: Boolean get() = this == APP_USAGE || this == CONTACTS
+    val uploadsOnPermissionConsent: Boolean get() = this == APP_USAGE || this == CONTACTS || this == PHONE
 
     /** Optional categories that map onto the consent-gated telemetry node (contract §6). */
     val isTelemetry: Boolean get() = this == BATTERY_STORAGE || this == NETWORK
@@ -128,6 +138,6 @@ fun dataSharingNoteFor(permissionId: String): String? = when (permissionId) {
     "call_logs" -> "Call logs and recordings are never collected"
     "notifications" -> "Other apps' notifications are never read"
     "accessibility" -> "Screen content is never read or uploaded"
-    "phone" -> "Only call state is read on the device; nothing is uploaded"
+    "phone" -> "After Send, your SIM info (carrier, SIM country, phone number) is written to the database for your automation"
     else -> null
 }
