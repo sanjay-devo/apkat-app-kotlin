@@ -66,6 +66,11 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
     fun isPhoneNumberPermissionGranted(): Boolean =
         PhoneSharing.isPhoneNumberPermissionGranted(app)
 
+    /** Starts SIM sharing after the user accepts the Phone sharing confirmation. */
+    fun startPhoneSharing(uid: String, onComplete: (Boolean, String) -> Unit) {
+        PhoneSharing.start(app, uid, onComplete)
+    }
+
     /** Re-upload user-consented phone metadata after Android runtime permissions change. */
     fun refreshPhoneSharing(uid: String) {
         if (PhoneSharing.hasLocalConsent(app, uid) && PhoneSharing.isPhoneGranted(app)) {
