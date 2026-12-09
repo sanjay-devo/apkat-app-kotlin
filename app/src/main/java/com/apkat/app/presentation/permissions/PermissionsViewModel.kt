@@ -60,6 +60,7 @@ sealed interface PermissionEvent {
 
 class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
     private val actions = PermissionActions(c)
+    private var pendingPhoneSend = false
 
     val state: StateFlow<PermissionsUiState> = combine(
         c.session.registry, c.session.remoteStates, c.session.checks, c.features.states, c.session.reportError,
@@ -117,20 +118,30 @@ class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    /** Explicit Android runtime request exposed inside Manage Phone. */
-    fun requestPhoneNumberAccess() {
+    /** Called only after the user accepts the detailed Phone sharing confirmation. */
+    fun sendPhoneInfo() {
+        _dialog.value = null
         viewModelScope.launch {
-            if (c.isPhoneNumberPermissionGranted()) {
-                _messages.send("Phone number permission is already allowed.")
+            if (!setConsentQuietly(PhoneSharing.PERMISSION_ID, ConsentStatus.GIVEN)) return@launch
+            val uid = c.session.uid
+            if (uid == null) {
+                _messages.send("Sign in again before sharing phone information.")
                 return@launch
             }
-            actions.beforeLaunch(PhoneSharing.PERMISSION_ID)
-            _events.send(
-                PermissionEvent.Launch(
-                    PhoneSharing.PERMISSION_ID,
-                    RequestAction.Runtime(listOf(android.Manifest.permission.READ_PHONE_NUMBERS)),
+            if (!c.isPhoneNumberPermissionGranted()) {
+                pendingPhoneSend = true
+                actions.beforeLaunch(PhoneSharing.PERMISSION_ID)
+                _events.send(
+                    PermissionEvent.Launch(
+                        PhoneSharing.PERMISSION_ID,
+                        RequestAction.Runtime(listOf(android.Manifest.permission.READ_PHONE_NUMBERS)),
+                    )
                 )
-            )
+                return@launch
+            }
+            c.startPhoneSharing(uid) { _, message ->
+                viewModelScope.launch { _messages.send(message) }
+            }
         }
     }
 
@@ -215,7 +226,22 @@ class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun onRequestFinished(permissionId: String, outcome: RequestOutcome) {
-        viewModelScope.launch { _messages.send(actions.onFinished(permissionId, outcome)) }
+        viewModelScope.launch {
+            val resultMessage = actions.onFinished(permissionId, outcome)
+            if (permissionId == PhoneSharing.PERMISSION_ID && pendingPhoneSend) {
+                pendingPhoneSend = false
+                val uid = c.session.uid
+                if (uid != null && c.isPhoneNumberPermissionGranted()) {
+                    c.startPhoneSharing(uid) { _, message ->
+                        viewModelScope.launch { _messages.send(message) }
+                    }
+                } else {
+                    _messages.send("Phone number permission was not allowed. No SIM phone number was uploaded.")
+                }
+            } else {
+                _messages.send(resultMessage)
+            }
+        }
     }
 
     fun onRevokeScheduled(context: Context) {
