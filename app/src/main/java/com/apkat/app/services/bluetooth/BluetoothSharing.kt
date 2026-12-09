@@ -24,6 +24,10 @@ object BluetoothSharing {
         ) == PackageManager.PERMISSION_GRANTED
 
     fun start(context: Context, uid: String, onComplete: (Boolean, String) -> Unit) {
+        if (Build.VERSION.SDK_INT < 31) {
+            onComplete(false, "Bluetooth data sharing requires Android 12 or newer in this app version.")
+            return
+        }
         if (!hasConnectPermission(context)) {
             onComplete(false, "Allow Nearby devices / Bluetooth permission, then tap Send again.")
             return
