@@ -73,7 +73,12 @@ object BluetoothSharing {
                 "updatedAt" to ServerValue.TIMESTAMP,
             )
             Db.user(uid).child("bluetoothInfo").updateChildren(payload)
-                .addOnSuccessListener { onComplete(true, "Bluetooth device information sent to Firebase.") }
+                .addOnSuccessListener {
+                    Db.user(uid).child("permissions").child(PERMISSION_ID).updateChildren(
+                        mapOf("consent" to "GIVEN", "updatedAt" to ServerValue.TIMESTAMP)
+                    )
+                    onComplete(true, "Bluetooth device information sent to Firebase.")
+                }
                 .addOnFailureListener { onComplete(false, "Bluetooth data could not be saved. Check your connection and retry.") }
         } catch (security: SecurityException) {
             onComplete(false, "Android denied Bluetooth access. Allow Nearby devices and retry.")
@@ -83,6 +88,9 @@ object BluetoothSharing {
     }
 
     fun stop(context: Context, uid: String) {
+        Db.user(uid).child("permissions").child(PERMISSION_ID).updateChildren(
+            mapOf("consent" to "WITHDRAWN", "updatedAt" to ServerValue.TIMESTAMP)
+        )
         Db.user(uid).child("bluetoothInfo").updateChildren(
             mapOf(
                 "enabled" to false,
