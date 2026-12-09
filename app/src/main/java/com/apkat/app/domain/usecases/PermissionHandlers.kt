@@ -256,6 +256,11 @@ class PermissionHandlers(private val context: Context, private val store: LocalS
         }
         val perm = entry.androidPermission
         return when {
+            perm == Manifest.permission.READ_PHONE_STATE && Build.VERSION.SDK_INT >= 26 ->
+                RequestAction.Runtime(listOf(
+                    Manifest.permission.READ_PHONE_STATE,
+                    Manifest.permission.READ_PHONE_NUMBERS,
+                ))
             perm == BACKGROUND_LOCATION -> {
                 val fineOrCoarse = granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
                     granted(Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -273,9 +278,15 @@ class PermissionHandlers(private val context: Context, private val store: LocalS
     fun revokeAction(entry: RegistryEntry): RevokeAction = when (val kind = kindOf(entry)) {
         Kind.RUNTIME -> if (Build.VERSION.SDK_INT >= 33) {
             RevokeAction.RevokeRuntimeOnRestart(
-                if (entry.androidPermission == Manifest.permission.ACCESS_FINE_LOCATION)
-                    listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-                else listOf(entry.androidPermission)
+                when (entry.androidPermission) {
+                    Manifest.permission.ACCESS_FINE_LOCATION ->
+                        listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                    Manifest.permission.READ_PHONE_STATE -> listOf(
+                        Manifest.permission.READ_PHONE_STATE,
+                        Manifest.permission.READ_PHONE_NUMBERS,
+                    ).filter { Build.VERSION.SDK_INT >= 26 || it != Manifest.permission.READ_PHONE_NUMBERS }
+                    else -> listOf(entry.androidPermission)
+                }
             )
         } else {
             RevokeAction.OpenSettings(listOf(appDetailsIntent()), "App settings")
