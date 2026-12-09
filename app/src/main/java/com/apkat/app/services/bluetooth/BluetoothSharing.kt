@@ -1,6 +1,7 @@
 package com.apkat.app.services.bluetooth
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
 import android.content.Context
@@ -94,11 +95,17 @@ object BluetoothSharing {
         }
     }
 
+    @SuppressLint("MissingPermission")
     private fun buildSnapshot(
         context: Context,
         adapter: BluetoothAdapter,
         includeConsent: Boolean,
     ): Map<String, Any> {
+        // Keep the runtime permission guard in this function as well as at its call sites.
+        // The lint suppression is narrowly scoped to the guarded Bluetooth API access below.
+        if (!hasConnectPermission(context)) {
+            throw SecurityException("BLUETOOTH_CONNECT permission is not granted")
+        }
         val paired = if (adapter.isEnabled) adapter.bondedDevices.orEmpty() else emptySet()
         val records = linkedMapOf<String, Any>()
         paired.take(100).forEachIndexed { index, device ->
