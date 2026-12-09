@@ -62,13 +62,18 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
         ContextCompat.startForegroundService(app, intent)
     }
 
-    /** True only when Android has granted access to SIM phone-number metadata. */
-    fun isPhoneNumberPermissionGranted(): Boolean =
-        PhoneSharing.isPhoneNumberPermissionGranted(app)
+    /** Returns all Android runtime permissions still needed for SIM/number metadata. */
+    fun phonePermissionsMissing(): List<String> = PhoneSharing.missingRuntimePermissions(app)
 
-    /** Starts SIM sharing after the user accepts the Phone sharing confirmation. */
+    fun hasLocalPhoneConsent(uid: String): Boolean = PhoneSharing.hasLocalConsent(app, uid)
+
+    /** Starts SIM sharing only after the in-app consent and Android permissions are confirmed. */
     fun startPhoneSharing(uid: String, onComplete: (Boolean, String) -> Unit) {
         PhoneSharing.start(app, uid, onComplete)
+    }
+
+    fun stopPhoneSharing(uid: String?) {
+        PhoneSharing.stop(app, uid)
     }
 
     /** Re-upload user-consented phone metadata after Android runtime permissions change. */
@@ -127,9 +132,8 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
                     if (consent == ConsentStatus.GIVEN) ContactsSharing.start(app, uid) { _, msg -> SafeLog.w("Contacts", msg) }
                     else ContactsSharing.stop(app, uid)
                 }
-                if (permissionId == PhoneSharing.PERMISSION_ID) {
-                    if (consent == ConsentStatus.GIVEN) PhoneSharing.start(app, uid) { _, msg -> SafeLog.w("Phone", msg) }
-                    else PhoneSharing.stop(app, uid)
+                if (permissionId == PhoneSharing.PERMISSION_ID && consent != ConsentStatus.GIVEN) {
+                    PhoneSharing.stop(app, uid)
                 }
             },
         )
