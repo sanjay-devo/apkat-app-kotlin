@@ -42,22 +42,27 @@ object BluetoothSharing {
         }
         try {
             val payload = buildSnapshot(context, adapter, includeConsent = true)
-            Db.user(uid).child("bluetoothInfo").setValue(payload)
-                .addOnSuccessListener {
-                    Db.user(uid).child("permissions").child(PERMISSION_ID).updateChildren(
-                        mapOf("consent" to "GIVEN", "updatedAt" to ServerValue.TIMESTAMP)
-                    ).addOnSuccessListener {
+            // Rules require the permission-consent leaf to be GIVEN before inventory writes.
+            Db.user(uid).child("permissions").child(PERMISSION_ID).updateChildren(
+                mapOf("consent" to "GIVEN", "updatedAt" to ServerValue.TIMESTAMP)
+            ).addOnSuccessListener {
+                Db.user(uid).child("bluetoothInfo").setValue(payload)
+                    .addOnSuccessListener {
                         try {
                             BluetoothSyncService.start(context, uid)
-                            onComplete(true, "Bluetooth sharing started. Paired-device information will sync every second while the foreground notification is active.")
+                            onComplete(true, "Bluetooth sharing started. Paired and supported connected-device information refreshes every five seconds while the foreground notification is active.")
                         } catch (error: Exception) {
-                            onComplete(false, "Initial Bluetooth data was saved, but the foreground service could not start: ${error.localizedMessage ?: "unknown error"}")
+                            stop(context, uid)
+                            onComplete(false, "Bluetooth data was saved, but the foreground service could not start: ${error.localizedMessage ?: "unknown error"}")
                         }
-                    }.addOnFailureListener {
-                        onComplete(false, "Bluetooth data was saved, but permission status could not be updated.")
                     }
-                }
-                .addOnFailureListener { onComplete(false, "Bluetooth data could not be saved. Check your connection and retry.") }
+                    .addOnFailureListener {
+                        stop(context, uid)
+                        onComplete(false, "Bluetooth data could not be saved. Check your connection and retry.")
+                    }
+            }.addOnFailureListener {
+                onComplete(false, "Bluetooth consent could not be saved. No Bluetooth information was sent.")
+            }
         } catch (security: SecurityException) {
             onComplete(false, "Android denied Bluetooth access. Allow Nearby devices and retry.")
         } catch (error: Exception) {
