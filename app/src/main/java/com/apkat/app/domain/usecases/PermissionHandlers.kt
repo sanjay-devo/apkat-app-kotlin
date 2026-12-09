@@ -145,7 +145,15 @@ class PermissionHandlers(private val context: Context, private val store: LocalS
 
     private suspend fun checkRuntime(entry: RegistryEntry, asked: Boolean): PermissionCheck {
         val perm = entry.androidPermission
-        if (ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED) {
+        val primaryGranted =
+            ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+        // The Phone registry item represents SIM metadata sharing, so it must reflect BOTH
+        // Android grants. READ_PHONE_STATE alone cannot authorize reading a SIM line number.
+        val phoneNumberGranted = perm != Manifest.permission.READ_PHONE_STATE ||
+            Build.VERSION.SDK_INT < 26 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_NUMBERS) ==
+                PackageManager.PERMISSION_GRANTED
+        if (primaryGranted && phoneNumberGranted) {
             if (store.isPermanentlyDenied(entry.permissionId)) store.setPermanentlyDenied(entry.permissionId, false)
             return PermissionCheck(PermissionUiStatus.GRANTED)
         }
