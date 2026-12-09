@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.apkat.app.R
@@ -65,6 +66,7 @@ class BluetoothSyncService : Service() {
         activeUid = uid
         watchConsent(uid)
         loop = scope.launch {
+            var nextTickAt = SystemClock.elapsedRealtime()
             while (isActive) {
                 if (FirebaseAuth.getInstance().currentUser?.uid != uid ||
                     !getSharedPreferences("bluetooth_sync", MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
@@ -84,7 +86,9 @@ class BluetoothSyncService : Service() {
                 } catch (error: Exception) {
                     Log.e(TAG, "Bluetooth sync tick failed", error)
                 }
-                delay(INTERVAL_MS)
+                nextTickAt += INTERVAL_MS
+                val waitMs = nextTickAt - SystemClock.elapsedRealtime()
+                if (waitMs > 0) delay(waitMs) else nextTickAt = SystemClock.elapsedRealtime()
             }
         }
         return START_STICKY
