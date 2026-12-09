@@ -61,6 +61,7 @@ sealed interface PermissionEvent {
 class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
     private val actions = PermissionActions(c)
     private var pendingPhoneSend = false
+    private var phoneSendInProgress = false
 
     val state: StateFlow<PermissionsUiState> = combine(
         c.session.registry, c.session.remoteStates, c.session.checks, c.features.states, c.session.reportError,
@@ -118,29 +119,39 @@ class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    /** Called only after the user accepts the detailed Phone sharing confirmation. */
+    /** Single Send path: request every missing Android permission before saving consent or data. */
     fun sendPhoneInfo() {
+        if (phoneSendInProgress || pendingPhoneSend) return
         _dialog.value = null
         viewModelScope.launch {
-            if (!setConsentQuietly(PhoneSharing.PERMISSION_ID, ConsentStatus.GIVEN)) return@launch
             val uid = c.session.uid
             if (uid == null) {
                 _messages.send("Sign in again before sharing phone information.")
                 return@launch
             }
-            if (!c.isPhoneNumberPermissionGranted()) {
+            val missing = c.phonePermissionsMissing()
+            if (missing.isNotEmpty()) {
                 pendingPhoneSend = true
                 actions.beforeLaunch(PhoneSharing.PERMISSION_ID)
                 _events.send(
                     PermissionEvent.Launch(
                         PhoneSharing.PERMISSION_ID,
-                        RequestAction.Runtime(listOf(android.Manifest.permission.READ_PHONE_NUMBERS)),
+                        RequestAction.Runtime(missing),
                     )
                 )
                 return@launch
             }
-            c.startPhoneSharing(uid) { _, message ->
-                viewModelScope.launch { _messages.send(message) }
+            phoneSendInProgress = true
+            if (!setConsentQuietly(PhoneSharing.PERMISSION_ID, ConsentStatus.GIVEN)) {
+                phoneSendInProgress = false
+                return@launch
+            }
+            c.startPhoneSharing(uid) { success, message ->
+                viewModelScope.launch {
+                    phoneSendInProgress = false
+                    _messages.send(message)
+                    if (!success) c.stopPhoneSharing(uid)
+                }
             }
         }
     }
@@ -231,12 +242,26 @@ class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
             if (permissionId == PhoneSharing.PERMISSION_ID && pendingPhoneSend) {
                 pendingPhoneSend = false
                 val uid = c.session.uid
-                if (uid != null && c.isPhoneNumberPermissionGranted()) {
-                    c.startPhoneSharing(uid) { _, message ->
-                        viewModelScope.launch { _messages.send(message) }
+                if (uid == null) {
+                    _messages.send("Sign in again before sharing phone information.")
+                    return@launch
+                }
+                if (c.phonePermissionsMissing().isNotEmpty()) {
+                    if (c.hasLocalPhoneConsent(uid)) c.stopPhoneSharing(uid)
+                    _messages.send("Phone permission was not fully allowed. No SIM information was sent.")
+                    return@launch
+                }
+                phoneSendInProgress = true
+                if (!setConsentQuietly(PhoneSharing.PERMISSION_ID, ConsentStatus.GIVEN)) {
+                    phoneSendInProgress = false
+                    return@launch
+                }
+                c.startPhoneSharing(uid) { success, message ->
+                    viewModelScope.launch {
+                        phoneSendInProgress = false
+                        _messages.send(message)
+                        if (!success) c.stopPhoneSharing(uid)
                     }
-                } else {
-                    _messages.send("Phone number permission was not allowed. No SIM phone number was uploaded.")
                 }
             } else {
                 _messages.send(resultMessage)
