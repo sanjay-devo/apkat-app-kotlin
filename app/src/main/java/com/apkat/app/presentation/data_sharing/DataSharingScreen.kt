@@ -40,6 +40,8 @@ import com.apkat.app.AppContainer
 import com.apkat.app.data.firebase.Db
 import com.apkat.app.services.location.LocationSharingService
 import com.apkat.app.services.location.LocationConsentManager
+import com.apkat.app.services.bluetooth.BluetoothSharing
+import android.os.Build
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
@@ -72,6 +74,7 @@ fun DataSharingScreen(container: AppContainer, onBack: () -> Unit) {
                 }
             }
             item { LocationSharingCard() }
+            item { BluetoothSharingCard() }
             item {
                 Text(
                     "Separate from Android permissions: these choices control what leaves this device. Apkat never uploads contact lists, messages, call logs, notification contents, recordings or files.",
@@ -108,6 +111,75 @@ fun DataSharingScreen(container: AppContainer, onBack: () -> Unit) {
             },
             confirmButton = { TextButton(onClick = vm::confirmEnable) { Text("Share") } },
             dismissButton = { TextButton(onClick = vm::cancelEnable) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun BluetoothSharingCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uid = FirebaseAuth.getInstance().currentUser?.uid
+    var showConsent by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Not sent") }
+    val requestConnect = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && uid != null) {
+            BluetoothSharing.start(context, uid) { success, message ->
+                busy = false
+                status = if (success) "Sent successfully" else "Not sent"
+                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+            }
+        } else {
+            busy = false
+            status = "Permission not granted"
+            android.widget.Toast.makeText(context, "Nearby devices permission is required to share paired-device details.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    SectionCard {
+        Text("Bluetooth devices", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "On your request, Apkat can send Bluetooth status and names/types of up to 100 devices already paired with this phone. It does not scan for nearby strangers, collect device addresses, connect to devices, or run in the background.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        StatusChip(status, if (status == "Sent successfully") Tone.INFO else Tone.NEUTRAL)
+        Spacer(Modifier.height(8.dp))
+        SecondaryButton(
+            if (busy) "Sending…" else "Review and send Bluetooth data",
+            onClick = { if (!busy) showConsent = true },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
+    if (showConsent) {
+        AlertDialog(
+            onDismissRequest = { showConsent = false },
+            title = { Text("Share paired Bluetooth devices?") },
+            text = {
+                Text("If you agree, Apkat sends Bluetooth adapter ON/OFF status and metadata (device name, broad type and pairing state) for up to 100 paired devices to your organisation's authorised admin dashboard in Firebase Realtime Database. Device addresses, nearby scan results, audio, files and message contents are not collected. This is a one-time Send action; it does not run automatically. You can withdraw and delete the uploaded list at any time.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showConsent = false
+                    if (uid == null) return@TextButton
+                    busy = true
+                    if (Build.VERSION.SDK_INT >= 31 && !BluetoothSharing.hasConnectPermission(context)) {
+                        requestConnect.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                    } else {
+                        BluetoothSharing.start(context, uid) { success, message ->
+                            busy = false
+                            status = if (success) "Sent successfully" else "Not sent"
+                            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }) { Text("I agree and send") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConsent = false }) { Text("Cancel") }
+            },
         )
     }
 }
