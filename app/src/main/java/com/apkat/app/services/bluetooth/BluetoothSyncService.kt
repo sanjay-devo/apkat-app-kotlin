@@ -160,7 +160,7 @@ class BluetoothSyncService : Service() {
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_apkat)
             .setContentTitle("Bluetooth sharing is active")
-            .setContentText("Paired-device information is synchronized every second. Open Apkat to stop.")
+            .setContentText("Paired and connected Bluetooth device information refreshes every 5 seconds. Open Apkat to stop.")
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -184,7 +184,7 @@ class BluetoothSyncService : Service() {
     companion object {
         const val ACTION_START = "com.apkat.app.bluetooth.START"
         const val ACTION_STOP = "com.apkat.app.bluetooth.STOP"
-        const val INTERVAL_MS = 1_000L
+        const val INTERVAL_MS = 5_000L
         private const val SYNC_CALLBACK_TIMEOUT_MS = 10_000L
         private const val MAX_BACKOFF_MS = 30_000L
         private const val CHANNEL_ID = "apkat_bluetooth_sharing"
