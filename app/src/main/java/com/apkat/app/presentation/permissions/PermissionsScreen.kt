@@ -123,6 +123,8 @@ fun PermissionsScreen(container: AppContainer, onBack: () -> Unit) {
                 }
             },
             onPreview = { vm.previewOverlay(d.item) },
+            phoneNumberPermissionGranted = container.isPhoneNumberPermissionGranted(),
+            onRequestPhoneNumberPermission = vm::requestPhoneNumberAccess,
         )
         null -> Unit
     }
@@ -166,6 +168,8 @@ private fun ManageDialog(
     onWithdraw: () -> Unit,
     onRevoke: () -> Unit,
     onPreview: () -> Unit,
+    phoneNumberPermissionGranted: Boolean,
+    onRequestPhoneNumberPermission: () -> Unit,
 ) {
     var confirmSend by remember(item.entry.permissionId) { mutableStateOf(false) }
     val entry = item.entry
@@ -177,6 +181,14 @@ private fun ManageDialog(
                 Text("Android permission: ${item.check?.status?.name ?: "Checking"}")
                 Text("Sharing consent: ${consentLabel(item.consent)}")
                 featureLabel(item.feature)?.let { Text(it) }
+                if (entry.permissionId == "phone") {
+                    Text("Phone number permission: ${if (phoneNumberPermissionGranted) "GRANTED" else "NOT GRANTED"}")
+                    if (!phoneNumberPermissionGranted) {
+                        TextButton(onClick = onRequestPhoneNumberPermission) {
+                            Text("Allow phone number access")
+                        }
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     sendSummary(entry.permissionId),
