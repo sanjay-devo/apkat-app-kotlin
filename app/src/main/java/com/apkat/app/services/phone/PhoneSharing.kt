@@ -96,12 +96,15 @@ object PhoneSharing {
             return
         }
 
-        prefs(context).edit()
-            .putString(KEY_UID, uid)
-            .putLong(KEY_GIVEN_AT, System.currentTimeMillis())
-            .apply()
-
         val ref = Db.user(uid).child("phoneInfo")
+        val phoneStateGranted = isPhoneGranted(context)
+        val phoneNumbersGranted = isPhoneNumberPermissionGranted(context)
+        if (!phoneStateGranted || !phoneNumbersGranted) {
+            onComplete(false, "Android Phone permissions are incomplete. Allow Phone state and Phone numbers, then retry.")
+            return
+        }
+
+        // Do not show success until both Firebase writes are acknowledged.
         ref.updateChildren(
             mapOf(
                 "enabled" to true,
@@ -109,26 +112,39 @@ object PhoneSharing {
                 "consentAt" to ServerValue.TIMESTAMP,
                 "consentVersion" to "phone-2026-12",
                 "purpose" to "automation",
-                "phoneGranted" to true,
-                "phoneNumberPermissionGranted" to true,
+                "phoneGranted" to phoneStateGranted,
+                "phoneNumberPermissionGranted" to phoneNumbersGranted,
             )
-        ).addOnFailureListener { error ->
+        ).addOnSuccessListener {
+            val uploadTask = upload(context, uid)
+            if (uploadTask == null) {
+                onComplete(false, "SIM details could not be read. Check Android Phone permissions and retry.")
+                return@addOnSuccessListener
+            }
+            uploadTask.addOnSuccessListener {
+                prefs(context).edit()
+                    .putString(KEY_UID, uid)
+                    .putLong(KEY_GIVEN_AT, System.currentTimeMillis())
+                    .apply()
+                schedule(context)
+                val hasAnyNumber = collect(context)?.get("sims")
+                    ?.let { it as? Map<*, *> }
+                    ?.values
+                    ?.any { (it as? Map<*, *>)?.get("number")?.toString()?.isNotBlank() == true } == true
+                val message = if (hasAnyNumber) {
+                    "SIM information and the number Android provided were synced to Firebase."
+                } else {
+                    "SIM details synced to Firebase, but Android/carrier did not expose the SIM mobile number."
+                }
+                onComplete(true, message)
+            }.addOnFailureListener { error ->
+                Log.e(TAG, "Phone info upload failed", error)
+                onComplete(false, "Firebase could not save SIM information. Check your connection and retry.")
+            }
+        }.addOnFailureListener { error ->
             Log.e(TAG, "Phone consent write failed", error)
+            onComplete(false, "Firebase could not save Phone consent. Please retry.")
         }
-
-        // Queue the SIM payload immediately; do not wait for the consent write response.
-        val uploadTask = upload(context, uid)
-        if (uploadTask == null) {
-            onComplete(false, "Android did not provide SIM information. No phone number was available to send.")
-            return
-        }
-        uploadTask.addOnFailureListener { error ->
-            Log.e(TAG, "Phone info upload failed", error)
-        }
-
-        schedule(context)
-        runNow(context)
-        onComplete(true, "Phone information has been sent to Firebase. Android may not provide the SIM mobile number.")
     }
 
     /** Explicit withdrawal (or sign-out): stop refreshes and delete the uploaded phone info. */
@@ -215,10 +231,18 @@ object PhoneSharing {
                     sub.displayName?.toString()?.trim()?.take(128)?.takeIf { it.isNotEmpty() }?.let { sim["displayName"] = it }
                     sub.countryIso?.trim()?.take(8)?.takeIf { it.isNotEmpty() }?.let { sim["countryIso"] = it }
                     if (readNumbers) {
+                        // Try the modern SubscriptionManager API first, then the
+                        // subscription-scoped TelephonyManager fallback. Both remain subject
+                        // to Android/carrier policy and may legitimately return an empty value.
                         val number = runCatching {
                             if (Build.VERSION.SDK_INT >= 33) sm!!.getPhoneNumber(sub.subscriptionId)
                             else @Suppress("DEPRECATION") sub.number
-                        }.getOrNull()?.trim().orEmpty()
+                        }.getOrNull()?.trim().orEmpty().ifEmpty {
+                            runCatching {
+                                @Suppress("DEPRECATION")
+                                tm.createForSubscriptionId(sub.subscriptionId).line1Number
+                            }.getOrNull()?.trim().orEmpty()
+                        }
                         if (number.isNotEmpty()) sim["number"] = number.take(32)
                     }
                     sims["s_${sub.simSlotIndex.coerceAtLeast(0)}_${sub.subscriptionId.coerceAtLeast(0)}"] = sim
