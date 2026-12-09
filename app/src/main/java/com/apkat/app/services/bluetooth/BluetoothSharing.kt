@@ -66,7 +66,7 @@ object BluetoothSharing {
     fun refresh(context: Context, uid: String, onComplete: (Boolean, String) -> Unit) {
         if (Build.VERSION.SDK_INT < 31 || !hasConnectPermission(context)) {
             onComplete(false, "Bluetooth Connect permission is unavailable or was revoked.")
-            BluetoothSyncService.stop(context)
+            stop(context, uid)
             return
         }
         val adapter = BluetoothAdapter.getDefaultAdapter()
@@ -88,7 +88,7 @@ object BluetoothSharing {
                 .addOnFailureListener { error -> onComplete(false, error.localizedMessage ?: "Could not read existing consent metadata.") }
         } catch (security: SecurityException) {
             onComplete(false, "Android denied Bluetooth access. Sharing has been stopped.")
-            BluetoothSyncService.stop(context)
+            stop(context, uid)
         } catch (error: Exception) {
             onComplete(false, "Could not refresh Bluetooth information: ${error.localizedMessage ?: "unknown error"}")
         }
