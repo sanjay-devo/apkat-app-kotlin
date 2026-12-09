@@ -25,6 +25,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /**
  * Visible, user-consented Bluetooth paired-device snapshot synchronization.
@@ -71,9 +73,14 @@ class BluetoothSyncService : Service() {
                     break
                 }
                 try {
-                    BluetoothSharing.refresh(this@BluetoothSyncService, uid) { success, message ->
-                        if (!success) Log.w(TAG, "Bluetooth sync tick failed: $message")
+                    suspendCancellableCoroutine<Unit> { continuation ->
+                        BluetoothSharing.refresh(this@BluetoothSyncService, uid) { success, message ->
+                            if (!success) Log.w(TAG, "Bluetooth sync tick failed: $message")
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (error: Exception) {
                     Log.e(TAG, "Bluetooth sync tick failed", error)
                 }
@@ -167,7 +174,7 @@ class BluetoothSyncService : Service() {
         private const val KEY_ENABLED = "bluetooth_sync_enabled"
 
         fun start(context: Context, uid: String) {
-            context.getSharedPreferences("bluetooth_sync", MODE_PRIVATE).edit()
+            context.getSharedPreferences("bluetooth_sync", Context.MODE_PRIVATE).edit()
                 .putString(KEY_UID, uid)
                 .putBoolean(KEY_ENABLED, true)
                 .apply()
