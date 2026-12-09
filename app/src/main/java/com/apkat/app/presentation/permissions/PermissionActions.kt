@@ -6,6 +6,7 @@ import com.apkat.app.domain.models.PermissionCheck
 import com.apkat.app.domain.models.PermissionUiStatus
 import com.apkat.app.domain.models.RegistryEntry
 import com.apkat.app.domain.usecases.RequestAction
+import com.apkat.app.services.phone.PhoneSharing
 
 /** Permission request and consent logic initiated only by the device user. */
 class PermissionActions(private val c: AppContainer) {
@@ -31,6 +32,15 @@ class PermissionActions(private val c: AppContainer) {
     suspend fun onFinished(permissionId: String, outcome: RequestOutcome): String {
         if (outcome is RequestOutcome.Runtime && !outcome.dismissed) {
             c.localStore.setPermanentlyDenied(permissionId, outcome.permanentlyDenied && !outcome.granted)
+        }
+        // The phone number permission is requested together with READ_PHONE_STATE.
+        // Re-upload immediately after the system dialog returns so newly granted access
+        // is reflected in Firebase without waiting for the next 15-minute worker.
+        if (permissionId == PhoneSharing.PERMISSION_ID) {
+            val uid = c.session.uid
+            if (uid != null && PhoneSharing.hasLocalConsent(c.app, uid) && PhoneSharing.isPhoneGranted(c.app)) {
+                PhoneSharing.upload(c.app, uid)
+            }
         }
         c.session.requestRecheck()
         val entry = entry(permissionId)
