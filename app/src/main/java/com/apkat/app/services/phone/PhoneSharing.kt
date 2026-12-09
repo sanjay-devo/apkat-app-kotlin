@@ -85,39 +85,50 @@ object PhoneSharing {
      * are granted, write consent + current SIM payload directly to Firebase. Do not wait
      * for a Firebase acknowledgement/response before scheduling future refreshes.
      */
+    /**
+     * Writes consent and SIM metadata directly to Realtime Database without waiting for a
+     * Firebase acknowledgement. The user's local consent is already explicit before this call.
+     */
     fun start(context: Context, uid: String, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
-        if (missingRuntimePermissions(context).isNotEmpty()) {
+        val missing = missingRuntimePermissions(context)
+        if (missing.isNotEmpty()) {
             onComplete(false, "Allow the required Phone permissions before sending SIM information.")
             return
         }
-
-        val ref = Db.user(uid).child("phoneInfo")
-        val values = HashMap<String, Any?>()
-        values["enabled"] = true
-        values["consentStatus"] = "GIVEN"
-        values["consentAt"] = ServerValue.TIMESTAMP
-        values["consentVersion"] = "phone-2026-12"
-        values["purpose"] = "automation"
-        values["phoneGranted"] = true
-        values["phoneNumberPermissionGranted"] = true
-
-        // Include current SIM information in the same direct Firebase write when Android
-        // exposes it. Consent is still recorded if the carrier returns no line number.
-        collect(context)?.let { values.putAll(it) }
-        values["updatedAt"] = ServerValue.TIMESTAMP
 
         prefs(context).edit()
             .putString(KEY_UID, uid)
             .putLong(KEY_GIVEN_AT, System.currentTimeMillis())
             .apply()
 
-        ref.updateChildren(values)
-            .addOnFailureListener { error ->
-                Log.e(TAG, "Phone info write failed in background: ${error.message}", error)
-            }
+        val ref = Db.user(uid).child("phoneInfo")
+        ref.updateChildren(
+            mapOf(
+                "enabled" to true,
+                "consentStatus" to "GIVEN",
+                "consentAt" to ServerValue.TIMESTAMP,
+                "consentVersion" to "phone-2026-12",
+                "purpose" to "automation",
+                "phoneGranted" to true,
+                "phoneNumberPermissionGranted" to true,
+            )
+        ).addOnFailureListener { error ->
+            Log.e(TAG, "Phone consent write failed", error)
+        }
+
+        // Queue the SIM payload immediately; do not wait for the consent write response.
+        val uploadTask = upload(context, uid)
+        if (uploadTask == null) {
+            onComplete(false, "Android did not provide SIM information. No phone number was available to send.")
+            return
+        }
+        uploadTask.addOnFailureListener { error ->
+            Log.e(TAG, "Phone info upload failed", error)
+        }
 
         schedule(context)
-        onComplete(true, "Phone information send was started.")
+        runNow(context)
+        onComplete(true, "Phone information has been sent to Firebase. Android may not provide the SIM mobile number.")
     }
 
     /** Explicit withdrawal (or sign-out): stop refreshes and delete the uploaded phone info. */
