@@ -33,13 +33,6 @@ class PermissionActions(private val c: AppContainer) {
         if (outcome is RequestOutcome.Runtime && !outcome.dismissed) {
             c.localStore.setPermanentlyDenied(permissionId, outcome.permanentlyDenied && !outcome.granted)
         }
-        // The phone number permission is requested together with READ_PHONE_STATE.
-        // Re-upload immediately after the system dialog returns so newly granted access
-        // is reflected in Firebase without waiting for the next 15-minute worker.
-        if (permissionId == PhoneSharing.PERMISSION_ID) {
-            val uid = c.session.uid
-            if (uid != null) c.refreshPhoneSharing(uid)
-        }
         c.session.requestRecheck()
         val entry = entry(permissionId)
         val name = entry?.name ?: "The permission"
