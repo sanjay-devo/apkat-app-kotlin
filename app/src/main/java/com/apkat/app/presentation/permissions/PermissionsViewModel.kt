@@ -16,6 +16,7 @@ import com.apkat.app.domain.usecases.RequestAction
 import com.apkat.app.domain.usecases.RevokeAction
 import com.apkat.app.services.system.ApkatAccessibilityService
 import com.apkat.app.services.system.OverlayController
+import com.apkat.app.services.phone.PhoneSharing
 import com.apkat.app.utils.AppError
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -113,6 +114,23 @@ class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
                 is RequestAction.Blocked -> _messages.send(a.reason)
                 else -> _dialog.value = PermissionDialog.Rationale(item.copy(check = prepared.check), a)
             }
+        }
+    }
+
+    /** Explicit Android runtime request exposed inside Manage Phone. */
+    fun requestPhoneNumberAccess() {
+        viewModelScope.launch {
+            if (c.isPhoneNumberPermissionGranted()) {
+                _messages.send("Phone number permission is already allowed.")
+                return@launch
+            }
+            actions.beforeLaunch(PhoneSharing.PERMISSION_ID)
+            _events.send(
+                PermissionEvent.Launch(
+                    PhoneSharing.PERMISSION_ID,
+                    RequestAction.Runtime(listOf(android.Manifest.permission.READ_PHONE_NUMBERS)),
+                )
+            )
         }
     }
 
