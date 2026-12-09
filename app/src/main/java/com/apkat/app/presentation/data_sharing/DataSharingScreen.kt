@@ -140,7 +140,7 @@ private fun BluetoothSharingCard() {
         if (granted && uid != null) {
             BluetoothSharing.start(context, uid) { success, message ->
                 busy = false
-                status = if (success) "Sent successfully" else "Not sent"
+                status = if (success) "Sharing active" else "Not sent"
                 android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
             }
         } else {
@@ -154,7 +154,7 @@ private fun BluetoothSharingCard() {
         Text("Bluetooth devices", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
         Text(
-            "On your request, Apkat can send Bluetooth status and names/types of up to 100 devices already paired with this phone. It does not scan for nearby strangers, collect device addresses, connect to devices, or run in the background.",
+            "After you explicitly agree, Apkat synchronizes Bluetooth adapter status and names/types of up to 100 devices already paired with this phone every second through a visible foreground service. It does not scan for nearby strangers, collect device addresses, or connect to devices. A persistent notification remains visible while sharing is active.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -175,7 +175,7 @@ private fun BluetoothSharingCard() {
             )
         } else {
             SecondaryButton(
-                if (busy) "Sending…" else "Review and send Bluetooth data",
+                if (busy) "Sending…" else "Review and start 1-second Bluetooth sharing",
                 onClick = { if (!busy) showConsent = true },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -187,7 +187,7 @@ private fun BluetoothSharingCard() {
             onDismissRequest = { showConsent = false },
             title = { Text("Share paired Bluetooth devices?") },
             text = {
-                Text("If you agree, Apkat sends Bluetooth adapter ON/OFF status and metadata (device name, broad type and pairing state) for up to 100 paired devices to your organisation's authorised admin dashboard in Firebase Realtime Database. Device addresses, nearby scan results, audio, files and message contents are not collected. This is a one-time Send action; it does not run automatically. You can withdraw and delete the uploaded list at any time.")
+                Text("If you agree, Apkat synchronizes Bluetooth adapter ON/OFF status and metadata (device name, broad type and pairing state) for up to 100 paired devices every 1 second to your organisation's authorised admin dashboard in Firebase Realtime Database. A persistent foreground-service notification remains visible. Device addresses, nearby scan results, audio, files and message contents are not collected. Sharing starts only after this action and continues until you withdraw consent. You can stop sharing and delete the uploaded list at any time.")
             },
             confirmButton = {
                 TextButton(onClick = {
