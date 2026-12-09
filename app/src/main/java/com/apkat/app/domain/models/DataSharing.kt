@@ -139,5 +139,6 @@ fun dataSharingNoteFor(permissionId: String): String? = when (permissionId) {
     "notifications" -> "Other apps' notifications are never read"
     "accessibility" -> "Screen content is never read or uploaded"
     "phone" -> "After Send, your SIM info (carrier, SIM country, phone number) is written to the database for your automation"
+    "bluetooth" -> "After explicit Send, paired Bluetooth device names, broad types and pairing state are written to the database; no nearby scanning or device addresses"
     else -> null
 }
