@@ -52,8 +52,8 @@ class BluetoothSyncService : Service() {
         }
 
         val uid = FirebaseAuth.getInstance().currentUser?.uid
-        val savedUid = getPreferences(MODE_PRIVATE).getString(KEY_UID, null)
-        val optedIn = getPreferences(MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+        val savedUid = getSharedPreferences("bluetooth_sync", MODE_PRIVATE).getString(KEY_UID, null)
+        val optedIn = getSharedPreferences("bluetooth_sync", MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
         if (uid.isNullOrBlank() || !optedIn || savedUid != uid) {
             stopSelf()
             return START_NOT_STICKY
@@ -67,7 +67,7 @@ class BluetoothSyncService : Service() {
         loop = scope.launch {
             while (isActive) {
                 if (FirebaseAuth.getInstance().currentUser?.uid != uid ||
-                    !getPreferences(MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+                    !getSharedPreferences("bluetooth_sync", MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
                 ) {
                     stopSelf()
                     break
@@ -111,7 +111,7 @@ class BluetoothSyncService : Service() {
     }
 
     private fun disableLocalOptIn() {
-        getPreferences(MODE_PRIVATE).edit()
+        getSharedPreferences("bluetooth_sync", MODE_PRIVATE).edit()
             .putBoolean(KEY_ENABLED, false)
             .remove(KEY_UID)
             .apply()
@@ -183,7 +183,7 @@ class BluetoothSyncService : Service() {
         }
 
         fun stop(context: Context) {
-            context.getSharedPreferences("bluetooth_sync", MODE_PRIVATE).edit()
+            context.getSharedPreferences("bluetooth_sync", Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_ENABLED, false)
                 .remove(KEY_UID)
                 .apply()
