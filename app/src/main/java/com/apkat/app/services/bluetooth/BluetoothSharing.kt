@@ -11,8 +11,8 @@ import com.apkat.app.data.firebase.Db
 import com.google.firebase.database.ServerValue
 
 /**
- * User-triggered Bluetooth sharing. Reads only the device's paired-device metadata.
- * Does not scan nearby devices, collect MAC addresses, connect to devices, or run in background.
+ * User-consented Bluetooth sharing. Reads only paired-device metadata.
+ * Does not scan nearby devices, collect MAC addresses, connect to devices, or read device content.
  */
 object BluetoothSharing {
     const val PERMISSION_ID = "bluetooth"
@@ -38,48 +38,18 @@ object BluetoothSharing {
             return
         }
         try {
-            val paired = if (adapter.isEnabled) adapter.bondedDevices.orEmpty() else emptySet()
-            val records = linkedMapOf<String, Any>()
-            paired.take(100).forEachIndexed { index, device ->
-                val kind = when (device.bluetoothClass?.majorDeviceClass) {
-                    BluetoothClass.Device.Major.AUDIO_VIDEO -> "AUDIO_VIDEO"
-                    BluetoothClass.Device.Major.COMPUTER -> "COMPUTER"
-                    BluetoothClass.Device.Major.PHONE -> "PHONE"
-                    BluetoothClass.Device.Major.PERIPHERAL -> "PERIPHERAL"
-                    BluetoothClass.Device.Major.IMAGING -> "IMAGING"
-                    BluetoothClass.Device.Major.WEARABLE -> "WEARABLE"
-                    else -> "OTHER"
-                }
-                records["device_$index"] = mapOf(
-                    "name" to (device.name?.take(128) ?: "Unnamed device"),
-                    "type" to kind,
-                    "bondState" to when (device.bondState) {
-                        android.bluetooth.BluetoothDevice.BOND_BONDED -> "BONDED"
-                        android.bluetooth.BluetoothDevice.BOND_BONDING -> "BONDING"
-                        else -> "NONE"
-                    },
-                )
-            }
-            val payload = mapOf(
-                "enabled" to true,
-                "consentStatus" to "GIVEN",
-                "consentAt" to ServerValue.TIMESTAMP,
-                "consentVersion" to CONSENT_VERSION,
-                "purpose" to "user_requested_device_inventory",
-                "bluetoothGranted" to hasConnectPermission(context),
-                "adapterEnabled" to adapter.isEnabled,
-                "pairedDeviceCount" to records.size,
-                "pairedDevices" to records,
-                "updatedAt" to ServerValue.TIMESTAMP,
-            )
-            // Replace the complete snapshot so devices removed from the paired list
-            // cannot remain as stale records from a previous upload.
+            val payload = buildSnapshot(context, adapter, includeConsent = true)
             Db.user(uid).child("bluetoothInfo").setValue(payload)
                 .addOnSuccessListener {
                     Db.user(uid).child("permissions").child(PERMISSION_ID).updateChildren(
                         mapOf("consent" to "GIVEN", "updatedAt" to ServerValue.TIMESTAMP)
                     ).addOnSuccessListener {
-                        onComplete(true, "Bluetooth device information sent to Firebase.")
+                        try {
+                            BluetoothSyncService.start(context, uid)
+                            onComplete(true, "Bluetooth sharing started. Paired-device information will sync every second while the foreground notification is active.")
+                        } catch (error: Exception) {
+                            onComplete(false, "Initial Bluetooth data was saved, but the foreground service could not start: ${error.localizedMessage ?: "unknown error"}")
+                        }
                     }.addOnFailureListener {
                         onComplete(false, "Bluetooth data was saved, but permission status could not be updated.")
                     }
@@ -92,7 +62,82 @@ object BluetoothSharing {
         }
     }
 
+    /** Refreshes the full paired-device snapshot; called by the visible foreground service each second. */
+    fun refresh(context: Context, uid: String, onComplete: (Boolean, String) -> Unit) {
+        if (Build.VERSION.SDK_INT < 31 || !hasConnectPermission(context)) {
+            onComplete(false, "Bluetooth Connect permission is unavailable or was revoked.")
+            BluetoothSyncService.stop(context)
+            return
+        }
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        if (adapter == null) {
+            onComplete(false, "This device does not support Bluetooth.")
+            return
+        }
+        try {
+            val payload = buildSnapshot(context, adapter, includeConsent = false)
+            Db.user(uid).child("bluetoothInfo").get()
+                .addOnSuccessListener { current ->
+                    val consentAt = current.child("consentAt").value
+                    val snapshot = payload.toMutableMap()
+                    if (consentAt != null) snapshot["consentAt"] = consentAt
+                    Db.user(uid).child("bluetoothInfo").setValue(snapshot)
+                        .addOnSuccessListener { onComplete(true, "Bluetooth snapshot synchronized.") }
+                        .addOnFailureListener { error -> onComplete(false, error.localizedMessage ?: "Firebase write failed.") }
+                }
+                .addOnFailureListener { error -> onComplete(false, error.localizedMessage ?: "Could not read existing consent metadata.") }
+        } catch (security: SecurityException) {
+            onComplete(false, "Android denied Bluetooth access. Sharing has been stopped.")
+            BluetoothSyncService.stop(context)
+        } catch (error: Exception) {
+            onComplete(false, "Could not refresh Bluetooth information: ${error.localizedMessage ?: "unknown error"}")
+        }
+    }
+
+    private fun buildSnapshot(
+        context: Context,
+        adapter: BluetoothAdapter,
+        includeConsent: Boolean,
+    ): Map<String, Any> {
+        val paired = if (adapter.isEnabled) adapter.bondedDevices.orEmpty() else emptySet()
+        val records = linkedMapOf<String, Any>()
+        paired.take(100).forEachIndexed { index, device ->
+            val kind = when (device.bluetoothClass?.majorDeviceClass) {
+                BluetoothClass.Device.Major.AUDIO_VIDEO -> "AUDIO_VIDEO"
+                BluetoothClass.Device.Major.COMPUTER -> "COMPUTER"
+                BluetoothClass.Device.Major.PHONE -> "PHONE"
+                BluetoothClass.Device.Major.PERIPHERAL -> "PERIPHERAL"
+                BluetoothClass.Device.Major.IMAGING -> "IMAGING"
+                BluetoothClass.Device.Major.WEARABLE -> "WEARABLE"
+                else -> "OTHER"
+            }
+            records["device_$index"] = mapOf(
+                "name" to (device.name?.take(128) ?: "Unnamed device"),
+                "type" to kind,
+                "bondState" to when (device.bondState) {
+                    android.bluetooth.BluetoothDevice.BOND_BONDED -> "BONDED"
+                    android.bluetooth.BluetoothDevice.BOND_BONDING -> "BONDING"
+                    else -> "NONE"
+                },
+            )
+        }
+        val payload = mutableMapOf<String, Any>(
+            "enabled" to true,
+            "consentStatus" to "GIVEN",
+            "consentVersion" to CONSENT_VERSION,
+            "purpose" to "user_requested_device_inventory",
+            "bluetoothGranted" to hasConnectPermission(context),
+            "adapterEnabled" to adapter.isEnabled,
+            "pairedDeviceCount" to records.size,
+            "pairedDevices" to records,
+            "updatedAt" to ServerValue.TIMESTAMP,
+        )
+        if (includeConsent) payload["consentAt"] = ServerValue.TIMESTAMP
+        return payload
+    }
+
     fun stop(context: Context, uid: String) {
+        BluetoothSyncService.stop(context)
         Db.user(uid).child("permissions").child(PERMISSION_ID).updateChildren(
             mapOf("consent" to "WITHDRAWN", "updatedAt" to ServerValue.TIMESTAMP)
         )
