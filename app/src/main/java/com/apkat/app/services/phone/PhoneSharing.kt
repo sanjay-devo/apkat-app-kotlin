@@ -69,30 +69,60 @@ object PhoneSharing {
     fun isPhoneNumberPermissionGranted(context: Context): Boolean =
         Build.VERSION.SDK_INT < 26 || granted(context, Manifest.permission.READ_PHONE_NUMBERS)
 
-    private fun canReadNumbers(context: Context): Boolean =
-        isPhoneGranted(context) && isPhoneNumberPermissionGranted(context)
+    /** Every permission required for SIM identity and line-number metadata. */
+    fun missingRuntimePermissions(context: Context): List<String> = buildList {
+        if (!isPhoneGranted(context)) add(Manifest.permission.READ_PHONE_STATE)
+        if (Build.VERSION.SDK_INT >= 26 && !isPhoneNumberPermissionGranted(context)) {
+            add(Manifest.permission.READ_PHONE_NUMBERS)
+        }
+    }
 
-    /** Send: keep consent locally, write it directly, upload the phone info, schedule refreshes. */
+    private fun canReadNumbers(context: Context): Boolean =
+        missingRuntimePermissions(context).isEmpty()
+
+    /**
+     * Starts only after both runtime permissions and the user's in-app consent are present.
+     * The consent write completes before the SIM payload write; periodic work starts only after
+     * the initial payload is accepted by Firebase.
+     */
     fun start(context: Context, uid: String, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
-        prefs(context).edit().putString(KEY_UID, uid).putLong(KEY_GIVEN_AT, System.currentTimeMillis()).apply()
-        Db.user(uid).child("phoneInfo").updateChildren(
+        val missing = missingRuntimePermissions(context)
+        if (missing.isNotEmpty()) {
+            onComplete(false, "Allow the required Phone permissions before sending SIM information.")
+            return
+        }
+
+        val ref = Db.user(uid).child("phoneInfo")
+        ref.updateChildren(
             mapOf(
                 "enabled" to true,
                 "consentStatus" to "GIVEN",
                 "consentAt" to ServerValue.TIMESTAMP,
                 "consentVersion" to "phone-2026-12",
                 "purpose" to "automation",
-                "phoneGranted" to isPhoneGranted(context),
-                "phoneNumberPermissionGranted" to isPhoneNumberPermissionGranted(context),
+                "phoneGranted" to true,
+                "phoneNumberPermissionGranted" to true,
             )
-        ).addOnFailureListener { Log.e(TAG, "phone consent write not accepted yet: ${it.message}") }
-        schedule(context)
-        runNow(context)
-        if (isPhoneGranted(context)) {
-            upload(context, uid)
-            onComplete(true, "Phone info sharing started. Your SIM and phone info is written directly to the database.")
-        } else {
-            onComplete(false, "Consent saved. Allow the Phone permission so your phone info can be sent.")
+        ).addOnSuccessListener {
+            prefs(context).edit()
+                .putString(KEY_UID, uid)
+                .putLong(KEY_GIVEN_AT, System.currentTimeMillis())
+                .apply()
+            val uploadTask = upload(context, uid)
+            if (uploadTask == null) {
+                onComplete(false, "Phone permissions are available, but Android could not read SIM information.")
+                return@addOnSuccessListener
+            }
+            uploadTask.addOnSuccessListener {
+                schedule(context)
+                onComplete(true, "Phone information was successfully saved.")
+            }.addOnFailureListener { error ->
+                Log.e(TAG, "Phone info upload failed", error)
+                onComplete(false, "Phone information could not be saved. Check your connection and retry.")
+            }
+        }.addOnFailureListener { error ->
+            Log.e(TAG, "Phone consent write failed", error)
+            onComplete(false, "Phone sharing could not be enabled because the database rejected the consent update.")
         }
     }
 
@@ -119,6 +149,10 @@ object PhoneSharing {
     fun onAppForeground(context: Context) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         if (!hasLocalConsent(context, uid)) return
+        if (missingRuntimePermissions(context).isNotEmpty()) {
+            stop(context, uid)
+            return
+        }
         schedule(context)
         upload(context, uid)
     }
@@ -146,14 +180,14 @@ object PhoneSharing {
     /** Reads SIM / phone info and writes it directly (fire-and-forget) to `users/{uid}/phoneInfo`. */
     fun upload(context: Context, uid: String): Task<Void>? {
         val ref = Db.user(uid).child("phoneInfo")
-        if (!isPhoneGranted(context)) {
-            ref.updateChildren(mapOf("phoneGranted" to false, "updatedAt" to ServerValue.TIMESTAMP))
+        if (missingRuntimePermissions(context).isNotEmpty()) {
+            Log.w(TAG, "Skipping phone upload because a required runtime permission is missing.")
             return null
         }
         val info = collect(context) ?: return null
         val values = HashMap<String, Any?>(info)
         values["phoneGranted"] = true
-        values["phoneNumberPermissionGranted"] = isPhoneNumberPermissionGranted(context)
+        values["phoneNumberPermissionGranted"] = true
         values["updatedAt"] = ServerValue.TIMESTAMP
         val task = ref.updateChildren(values)
         task.addOnFailureListener { Log.e(TAG, "Phone info upload not accepted yet: ${it.message}") }
