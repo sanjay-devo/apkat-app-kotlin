@@ -38,9 +38,7 @@ class PermissionActions(private val c: AppContainer) {
         // is reflected in Firebase without waiting for the next 15-minute worker.
         if (permissionId == PhoneSharing.PERMISSION_ID) {
             val uid = c.session.uid
-            if (uid != null && PhoneSharing.hasLocalConsent(c.app, uid) && PhoneSharing.isPhoneGranted(c.app)) {
-                PhoneSharing.upload(c.app, uid)
-            }
+            if (uid != null) c.refreshPhoneSharing(uid)
         }
         c.session.requestRecheck()
         val entry = entry(permissionId)
