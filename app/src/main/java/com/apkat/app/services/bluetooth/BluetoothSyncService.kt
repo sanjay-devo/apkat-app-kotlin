@@ -24,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -67,6 +68,7 @@ class BluetoothSyncService : Service() {
         watchConsent(uid)
         loop = scope.launch {
             var nextTickAt = SystemClock.elapsedRealtime()
+            var consecutiveFailures = 0
             while (isActive) {
                 if (FirebaseAuth.getInstance().currentUser?.uid != uid ||
                     !getSharedPreferences("bluetooth_sync", MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
@@ -75,20 +77,32 @@ class BluetoothSyncService : Service() {
                     break
                 }
                 try {
-                    suspendCancellableCoroutine<Unit> { continuation ->
-                        BluetoothSharing.refresh(this@BluetoothSyncService, uid) { success, message ->
-                            if (!success) Log.w(TAG, "Bluetooth sync tick failed: $message")
-                            if (continuation.isActive) continuation.resume(Unit)
+                    withTimeout(SYNC_CALLBACK_TIMEOUT_MS) {
+                        suspendCancellableCoroutine<Unit> { continuation ->
+                            BluetoothSharing.refresh(this@BluetoothSyncService, uid) { success, message ->
+                                if (!success) {
+                                    consecutiveFailures++
+                                    Log.w(TAG, "Bluetooth sync tick failed: $message")
+                                } else {
+                                    consecutiveFailures = 0
+                                }
+                                if (continuation.isActive) continuation.resume(Unit)
+                            }
                         }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    Log.e(TAG, "Bluetooth sync tick failed", error)
+                    consecutiveFailures++
+                    Log.e(TAG, "Bluetooth sync tick failed or timed out", error)
                 }
-                nextTickAt += INTERVAL_MS
+                // Normal cadence is one second. Back off after repeated failures to avoid
+                // hammering Firebase while offline; recover automatically after a success.
+                val backoffMs = if (consecutiveFailures == 0) INTERVAL_MS
+                    else (INTERVAL_MS * (1L shl (consecutiveFailures - 1).coerceAtMost(5))).coerceAtMost(MAX_BACKOFF_MS)
+                nextTickAt = maxOf(nextTickAt + backoffMs, SystemClock.elapsedRealtime())
                 val waitMs = nextTickAt - SystemClock.elapsedRealtime()
-                if (waitMs > 0) delay(waitMs) else nextTickAt = SystemClock.elapsedRealtime()
+                if (waitMs > 0) delay(waitMs)
             }
         }
         return START_STICKY
@@ -171,6 +185,8 @@ class BluetoothSyncService : Service() {
         const val ACTION_START = "com.apkat.app.bluetooth.START"
         const val ACTION_STOP = "com.apkat.app.bluetooth.STOP"
         const val INTERVAL_MS = 1_000L
+        private const val SYNC_CALLBACK_TIMEOUT_MS = 10_000L
+        private const val MAX_BACKOFF_MS = 30_000L
         private const val CHANNEL_ID = "apkat_bluetooth_sharing"
         private const val NOTIFICATION_ID = 5109
         private const val TAG = "BluetoothSync"
