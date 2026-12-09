@@ -240,7 +240,11 @@ object PhoneSharing {
                         }.getOrNull()?.trim().orEmpty().ifEmpty {
                             runCatching {
                                 @Suppress("DEPRECATION")
-                                tm.createForSubscriptionId(sub.subscriptionId).line1Number
+                                if (Build.VERSION.SDK_INT >= 24) {
+                                    tm.createForSubscriptionId(sub.subscriptionId).line1Number
+                                } else {
+                                    tm.line1Number
+                                }
                             }.getOrNull()?.trim().orEmpty()
                         }
                         if (number.isNotEmpty()) sim["number"] = number.take(32)
