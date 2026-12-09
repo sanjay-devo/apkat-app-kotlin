@@ -4,6 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -107,7 +109,12 @@ object BluetoothSharing {
             throw SecurityException("BLUETOOTH_CONNECT permission is not granted")
         }
         val paired = if (adapter.isEnabled) adapter.bondedDevices.orEmpty() else emptySet()
+        // Android exposes currently connected GATT devices through BluetoothManager.
+        // This intentionally avoids scanning; classic profile visibility varies by device/profile.
+        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        val connected = if (adapter.isEnabled) manager.getConnectedDevices(BluetoothProfile.GATT).toSet() else emptySet()
         val records = linkedMapOf<String, Any>()
+        val connectedRecords = linkedMapOf<String, Any>()
         paired.take(100).forEachIndexed { index, device ->
             val kind = when (device.bluetoothClass?.majorDeviceClass) {
                 BluetoothClass.Device.Major.AUDIO_VIDEO -> "AUDIO_VIDEO"
@@ -128,6 +135,23 @@ object BluetoothSharing {
                 },
             )
         }
+        connected.take(100).forEachIndexed { index, device ->
+            val kind = when (device.bluetoothClass?.majorDeviceClass) {
+                BluetoothClass.Device.Major.AUDIO_VIDEO -> "AUDIO_VIDEO"
+                BluetoothClass.Device.Major.COMPUTER -> "COMPUTER"
+                BluetoothClass.Device.Major.PHONE -> "PHONE"
+                BluetoothClass.Device.Major.PERIPHERAL -> "PERIPHERAL"
+                BluetoothClass.Device.Major.IMAGING -> "IMAGING"
+                BluetoothClass.Device.Major.WEARABLE -> "WEARABLE"
+                else -> "OTHER"
+            }
+            connectedRecords["connected_$index"] = mapOf(
+                "name" to (device.name?.take(128) ?: "Unnamed device"),
+                "type" to kind,
+                "connectionState" to "CONNECTED",
+                "profile" to "GATT",
+            )
+        }
         val payload = mutableMapOf<String, Any>(
             "enabled" to true,
             "consentStatus" to "GIVEN",
@@ -137,6 +161,8 @@ object BluetoothSharing {
             "adapterEnabled" to adapter.isEnabled,
             "pairedDeviceCount" to records.size,
             "pairedDevices" to records,
+            "connectedDeviceCount" to connectedRecords.size,
+            "connectedDevices" to connectedRecords,
             "updatedAt" to ServerValue.TIMESTAMP,
         )
         if (includeConsent) payload["consentAt"] = ServerValue.TIMESTAMP
@@ -154,6 +180,8 @@ object BluetoothSharing {
                 "consentStatus" to "WITHDRAWN",
                 "pairedDevices" to null,
                 "pairedDeviceCount" to null,
+                "connectedDevices" to null,
+                "connectedDeviceCount" to null,
                 "updatedAt" to ServerValue.TIMESTAMP,
             )
         )
