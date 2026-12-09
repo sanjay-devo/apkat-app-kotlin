@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -70,7 +71,7 @@ object BluetoothSharing {
         }
     }
 
-    /** Refreshes the full paired-device snapshot; called by the visible foreground service each second. */
+    /** Refreshes paired and connected-device snapshots on the five-second foreground-service cadence. */
     fun refresh(context: Context, uid: String, onComplete: (Boolean, String) -> Unit) {
         if (Build.VERSION.SDK_INT < 31 || !hasConnectPermission(context)) {
             onComplete(false, "Bluetooth Connect permission is unavailable or was revoked.")
@@ -114,10 +115,34 @@ object BluetoothSharing {
             throw SecurityException("BLUETOOTH_CONNECT permission is not granted")
         }
         val paired = if (adapter.isEnabled) adapter.bondedDevices.orEmpty() else emptySet()
-        // Android exposes currently connected GATT devices through BluetoothManager.
-        // This intentionally avoids scanning; classic profile visibility varies by device/profile.
+        // Query Android's connected-device list for every public profile available on this OS.
+        // No discovery/scan is started. Addresses are used only in-memory to deduplicate devices;
+        // they are never written to Firebase.
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-        val connected = if (adapter.isEnabled) manager.getConnectedDevices(BluetoothProfile.GATT).toSet() else emptySet()
+        val profileNames = linkedMapOf<Int, String>(
+            BluetoothProfile.A2DP to "A2DP",
+            BluetoothProfile.HEADSET to "HEADSET",
+            BluetoothProfile.GATT to "GATT",
+            BluetoothProfile.HID_HOST to "HID_HOST",
+            BluetoothProfile.PAN to "PAN",
+            BluetoothProfile.MAP to "MAP",
+            BluetoothProfile.PBAP_CLIENT to "PBAP_CLIENT",
+        )
+        if (Build.VERSION.SDK_INT >= 29) profileNames[BluetoothProfile.HEARING_AID] = "HEARING_AID"
+        if (Build.VERSION.SDK_INT >= 33) profileNames[BluetoothProfile.LE_AUDIO] = "LE_AUDIO"
+        val connectedByAddress = linkedMapOf<String, Pair<BluetoothDevice, MutableSet<String>>>()
+        if (adapter.isEnabled) {
+            profileNames.forEach { (profileId, profileName) ->
+                try {
+                    manager.getConnectedDevices(profileId).forEach { device ->
+                        val key = device.address
+                        connectedByAddress.getOrPut(key) { device to linkedSetOf() }.second.add(profileName)
+                    }
+                } catch (unsupported: IllegalArgumentException) {
+                    // This Android build does not expose the queried profile.
+                }
+            }
+        }
         val records = linkedMapOf<String, Any>()
         val connectedRecords = linkedMapOf<String, Any>()
         paired.take(100).forEachIndexed { index, device ->
@@ -140,7 +165,7 @@ object BluetoothSharing {
                 },
             )
         }
-        connected.take(100).forEachIndexed { index, device ->
+        connectedByAddress.values.take(100).forEachIndexed { index, (device, profiles) ->
             val kind = when (device.bluetoothClass?.majorDeviceClass) {
                 BluetoothClass.Device.Major.AUDIO_VIDEO -> "AUDIO_VIDEO"
                 BluetoothClass.Device.Major.COMPUTER -> "COMPUTER"
@@ -154,7 +179,7 @@ object BluetoothSharing {
                 "name" to (device.name?.take(128) ?: "Unnamed device"),
                 "type" to kind,
                 "connectionState" to "CONNECTED",
-                "profile" to "GATT",
+                "profiles" to profiles.sorted().joinToString(","),
             )
         }
         val payload = mutableMapOf<String, Any>(
