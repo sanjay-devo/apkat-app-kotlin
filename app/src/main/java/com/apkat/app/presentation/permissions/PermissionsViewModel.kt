@@ -1,6 +1,7 @@
 package com.apkat.app.presentation.permissions
 
 import android.content.Context
+import android.Manifest
 import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,6 +18,7 @@ import com.apkat.app.domain.usecases.RevokeAction
 import com.apkat.app.services.system.ApkatAccessibilityService
 import com.apkat.app.services.system.OverlayController
 import com.apkat.app.services.phone.PhoneSharing
+import com.apkat.app.services.bluetooth.BluetoothSharing
 import com.apkat.app.utils.AppError
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +64,7 @@ class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
     private val actions = PermissionActions(c)
     private var pendingPhoneSend = false
     private var phoneSendInProgress = false
+    private var pendingBluetoothSend = false
 
     val state: StateFlow<PermissionsUiState> = combine(
         c.session.registry, c.session.remoteStates, c.session.checks, c.features.states, c.session.reportError,
@@ -156,6 +159,36 @@ class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
+    /** Explicit Bluetooth Send flow: ask Android first, then upload only after permission is granted. */
+    fun sendBluetooth(context: Context) {
+        if (pendingBluetoothSend) return
+        val uid = c.session.uid
+        if (uid.isNullOrBlank()) {
+            _dialog.value = null
+            message("Sign in again before sharing Bluetooth information.")
+            return
+        }
+        _dialog.value = null
+        if (!BluetoothSharing.hasConnectPermission(context)) {
+            pendingBluetoothSend = true
+            viewModelScope.launch {
+                _events.send(PermissionEvent.Launch(
+                    BluetoothSharing.PERMISSION_ID,
+                    RequestAction.Runtime(listOf(Manifest.permission.BLUETOOTH_CONNECT)),
+                ))
+            }
+            return
+        }
+        startBluetoothSharing(context, uid)
+    }
+
+    private fun startBluetoothSharing(context: Context, uid: String) {
+        BluetoothSharing.start(context, uid) { success, result ->
+            message(result)
+            if (!success) BluetoothSharing.stop(context, uid)
+        }
+    }
+
     fun onManage(item: PermissionItemUi) {
         _dialog.value = PermissionDialog.Manage(item)
     }
@@ -236,10 +269,22 @@ class PermissionsViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    fun onRequestFinished(permissionId: String, outcome: RequestOutcome) {
+    fun onRequestFinished(permissionId: String, outcome: RequestOutcome, context: Context) {
         viewModelScope.launch {
             val resultMessage = actions.onFinished(permissionId, outcome)
-            if (permissionId == PhoneSharing.PERMISSION_ID && pendingPhoneSend) {
+            if (permissionId == BluetoothSharing.PERMISSION_ID && pendingBluetoothSend) {
+                pendingBluetoothSend = false
+                val uid = c.session.uid
+                if (uid.isNullOrBlank()) {
+                    _messages.send("Sign in again before sharing Bluetooth information.")
+                    return@launch
+                }
+                if (!BluetoothSharing.hasConnectPermission(context)) {
+                    _messages.send("Bluetooth Connect permission was not granted. No Bluetooth information was sent.")
+                    return@launch
+                }
+                startBluetoothSharing(context, uid)
+            } else if (permissionId == PhoneSharing.PERMISSION_ID && pendingPhoneSend) {
                 pendingPhoneSend = false
                 val uid = c.session.uid
                 if (uid == null) {
