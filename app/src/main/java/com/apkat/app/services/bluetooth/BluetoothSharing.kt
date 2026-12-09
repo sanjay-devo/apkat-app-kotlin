@@ -72,12 +72,17 @@ object BluetoothSharing {
                 "pairedDevices" to records,
                 "updatedAt" to ServerValue.TIMESTAMP,
             )
-            Db.user(uid).child("bluetoothInfo").updateChildren(payload)
+            // Replace the complete snapshot so devices removed from the paired list
+            // cannot remain as stale records from a previous upload.
+            Db.user(uid).child("bluetoothInfo").setValue(payload)
                 .addOnSuccessListener {
                     Db.user(uid).child("permissions").child(PERMISSION_ID).updateChildren(
                         mapOf("consent" to "GIVEN", "updatedAt" to ServerValue.TIMESTAMP)
-                    )
-                    onComplete(true, "Bluetooth device information sent to Firebase.")
+                    ).addOnSuccessListener {
+                        onComplete(true, "Bluetooth device information sent to Firebase.")
+                    }.addOnFailureListener {
+                        onComplete(false, "Bluetooth data was saved, but permission status could not be updated.")
+                    }
                 }
                 .addOnFailureListener { onComplete(false, "Bluetooth data could not be saved. Check your connection and retry.") }
         } catch (security: SecurityException) {
