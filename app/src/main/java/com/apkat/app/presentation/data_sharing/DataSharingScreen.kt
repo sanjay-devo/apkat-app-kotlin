@@ -199,7 +199,7 @@ private fun BluetoothSharingCard() {
                     } else {
                         BluetoothSharing.start(context, uid) { success, message ->
                             busy = false
-                            status = if (success) "Sent successfully" else "Not sent"
+                            status = if (success) "Sharing active" else "Not sent"
                             android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
