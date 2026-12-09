@@ -40,6 +40,7 @@ import com.apkat.app.presentation.components.ErrorState
 import com.apkat.app.presentation.components.LoadingState
 import com.apkat.app.presentation.components.ScreenScaffold
 import com.apkat.app.services.location.LocationConsentManager
+import com.apkat.app.services.bluetooth.BluetoothSharing
 import com.google.firebase.auth.FirebaseAuth
 
 @Composable
@@ -52,7 +53,7 @@ fun PermissionsScreen(container: AppContainer, onBack: () -> Unit) {
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
 
-    val requester = rememberPermissionRequester { id, outcome -> vm.onRequestFinished(id, outcome) }
+    val requester = rememberPermissionRequester { id, outcome -> vm.onRequestFinished(id, outcome, context) }
 
     LaunchedEffect(vm) {
         vm.events.collect { event ->
@@ -100,6 +101,8 @@ fun PermissionsScreen(container: AppContainer, onBack: () -> Unit) {
             onSend = {
                 if (d.item.entry.permissionId == "phone") {
                     vm.sendPhoneInfo()
+                } else if (d.item.entry.permissionId == BluetoothSharing.PERMISSION_ID) {
+                    vm.sendBluetooth(context)
                 } else {
                     vm.setConsent(d.item, ConsentStatus.GIVEN)
                 }
@@ -118,12 +121,16 @@ fun PermissionsScreen(container: AppContainer, onBack: () -> Unit) {
                 vm.setConsent(d.item, ConsentStatus.WITHDRAWN)
                 if (d.item.entry.permissionId == "fine_location") {
                     LocationConsentManager.stop(context, FirebaseAuth.getInstance().currentUser?.uid)
+                } else if (d.item.entry.permissionId == BluetoothSharing.PERMISSION_ID) {
+                    FirebaseAuth.getInstance().currentUser?.uid?.let { BluetoothSharing.stop(context, it) }
                 }
             },
             onRevoke = {
                 vm.revoke(d.item)
                 if (d.item.entry.permissionId == "fine_location") {
                     LocationConsentManager.stop(context, FirebaseAuth.getInstance().currentUser?.uid)
+                } else if (d.item.entry.permissionId == BluetoothSharing.PERMISSION_ID) {
+                    FirebaseAuth.getInstance().currentUser?.uid?.let { BluetoothSharing.stop(context, it) }
                 }
             },
             onPreview = { vm.previewOverlay(d.item) },
@@ -244,12 +251,14 @@ private fun sendSummary(permissionId: String): String = when (permissionId) {
     "phone" -> "Send shares your SIM and phone info (carrier, SIM country, phone number) with your organisation, only for the automation work you gave them. You'll see the full details before anything is sent."
     "usage_access" -> "Send shares today's app usage (app names and time used) with your organisation, refreshed about every 15 minutes."
     "fine_location" -> "Send starts live location sharing with your organisation, with a visible notification while it runs."
+    "bluetooth" -> "Send asks for Android's Nearby devices permission if needed, then shares up to 100 paired-device names, broad types and pairing states. A visible foreground notification remains while it syncs about once per second. No scanning, hardware addresses, connections or device content."
     else -> "Send shares only this permission's status and your consent choice with your organisation. It does not upload photos, recordings, files, messages or screen content."
 }
 
 private fun sendConfirmText(permissionId: String, name: String): String = when (permissionId) {
     "usage_access" -> "Send your consent and today's app usage (app name, package, time in foreground, last used) to authorised organisation administrators? It is refreshed about every 15 minutes until you withdraw, and withdrawing deletes it."
     "fine_location" -> "Send your consent and start live location sharing with authorised organisation administrators? A notification stays visible while it runs, and you can stop it at any time."
+    "bluetooth" -> "After you agree, Android may ask for Nearby devices access. Apkat then uploads up to 100 already-paired device names, broad types and pairing states, and refreshes about once per second while its foreground notification is active. It does not scan, collect hardware addresses, connect to devices, or read audio, messages or files. You can withdraw consent at any time; stopping requests deletion of the uploaded paired-device list."
     else -> "Send the current $name permission status and your consent decision to authorised organisation administrators? No private content is uploaded."
 }
 
