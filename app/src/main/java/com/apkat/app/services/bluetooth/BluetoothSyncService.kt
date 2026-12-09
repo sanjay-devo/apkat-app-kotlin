@@ -1,0 +1,186 @@
+package com.apkat.app.services.bluetooth
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import com.apkat.app.R
+import com.apkat.app.data.firebase.Db
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.ValueEventListener
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Visible, user-consented Bluetooth paired-device snapshot synchronization.
+ * Runs only after the device user explicitly starts sharing and keeps a persistent notification.
+ */
+class BluetoothSyncService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var loop: Job? = null
+    private var consentListener: ValueEventListener? = null
+    private var activeUid: String? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSync()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+        val savedUid = getPreferences(MODE_PRIVATE).getString(KEY_UID, null)
+        val optedIn = getPreferences(MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+        if (uid.isNullOrBlank() || !optedIn || savedUid != uid) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        startForeground(NOTIFICATION_ID, notification())
+        if (loop?.isActive == true && activeUid == uid) return START_STICKY
+
+        activeUid = uid
+        watchConsent(uid)
+        loop = scope.launch {
+            while (isActive) {
+                if (FirebaseAuth.getInstance().currentUser?.uid != uid ||
+                    !getPreferences(MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+                ) {
+                    stopSelf()
+                    break
+                }
+                try {
+                    BluetoothSharing.refresh(this@BluetoothSyncService, uid) { success, message ->
+                        if (!success) Log.w(TAG, "Bluetooth sync tick failed: $message")
+                    }
+                } catch (error: Exception) {
+                    Log.e(TAG, "Bluetooth sync tick failed", error)
+                }
+                delay(INTERVAL_MS)
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun watchConsent(uid: String) {
+        val ref = Db.user(uid).child("permissions").child(BluetoothSharing.PERMISSION_ID)
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                if (snapshot.child("consent").getValue(String::class.java) == "WITHDRAWN") {
+                    disableLocalOptIn()
+                    stopSync()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                Log.w(TAG, "Bluetooth consent listener cancelled: ${error.code}")
+            }
+        }
+        consentListener = listener
+        ref.addValueEventListener(listener)
+    }
+
+    private fun disableLocalOptIn() {
+        getPreferences(MODE_PRIVATE).edit()
+            .putBoolean(KEY_ENABLED, false)
+            .remove(KEY_UID)
+            .apply()
+    }
+
+    private fun stopSync() {
+        loop?.cancel()
+        loop = null
+        activeUid?.let { uid ->
+            consentListener?.let { Db.user(uid).child("permissions").child(BluetoothSharing.PERMISSION_ID).removeEventListener(it) }
+        }
+        consentListener = null
+        activeUid = null
+        disableLocalOptIn()
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Bluetooth sharing", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Visible while paired Bluetooth device information is synchronized"
+                }
+            )
+        }
+    }
+
+    private fun notification(): Notification =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_apkat)
+            .setContentTitle("Bluetooth sharing is active")
+            .setContentText("Paired-device information is synchronized every second. Open Apkat to stop.")
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+
+    override fun onDestroy() {
+        loop?.cancel()
+        consentListener?.let { listener ->
+            activeUid?.let { uid ->
+                Db.user(uid).child("permissions").child(BluetoothSharing.PERMISSION_ID).removeEventListener(listener)
+            }
+        }
+        loop = null
+        consentListener = null
+        activeUid = null
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_START = "com.apkat.app.bluetooth.START"
+        const val ACTION_STOP = "com.apkat.app.bluetooth.STOP"
+        const val INTERVAL_MS = 1_000L
+        private const val CHANNEL_ID = "apkat_bluetooth_sharing"
+        private const val NOTIFICATION_ID = 5109
+        private const val TAG = "BluetoothSync"
+        private const val KEY_UID = "bluetooth_sync_uid"
+        private const val KEY_ENABLED = "bluetooth_sync_enabled"
+
+        fun start(context: Context, uid: String) {
+            context.getSharedPreferences("bluetooth_sync", MODE_PRIVATE).edit()
+                .putString(KEY_UID, uid)
+                .putBoolean(KEY_ENABLED, true)
+                .apply()
+            val intent = Intent(context, BluetoothSyncService::class.java).setAction(ACTION_START)
+            androidx.core.content.ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            context.getSharedPreferences("bluetooth_sync", MODE_PRIVATE).edit()
+                .putBoolean(KEY_ENABLED, false)
+                .remove(KEY_UID)
+                .apply()
+            context.stopService(Intent(context, BluetoothSyncService::class.java))
+        }
+    }
+}
