@@ -31,7 +31,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 /**
- * Visible, user-consented Bluetooth paired-device snapshot synchronization.
+ * Visible, user-consented Bluetooth paired and connected-device synchronization.
  * Runs only after the device user explicitly starts sharing and keeps a persistent notification.
  */
 class BluetoothSyncService : Service() {
@@ -96,7 +96,7 @@ class BluetoothSyncService : Service() {
                     consecutiveFailures++
                     Log.e(TAG, "Bluetooth sync tick failed or timed out", error)
                 }
-                // Normal cadence is one second. Back off after repeated failures to avoid
+                // Normal cadence is five seconds. Back off after repeated failures to avoid
                 // hammering Firebase while offline; recover automatically after a success.
                 val backoffMs = if (consecutiveFailures == 0) INTERVAL_MS
                     else (INTERVAL_MS * (1L shl (consecutiveFailures - 1).coerceAtMost(5))).coerceAtMost(MAX_BACKOFF_MS)
