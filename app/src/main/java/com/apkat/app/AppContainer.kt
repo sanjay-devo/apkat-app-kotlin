@@ -62,6 +62,13 @@ class AppContainer(private val app: Application, val firebaseConfigured: Boolean
         ContextCompat.startForegroundService(app, intent)
     }
 
+    /** Re-upload user-consented phone metadata after Android runtime permissions change. */
+    fun refreshPhoneSharing(uid: String) {
+        if (PhoneSharing.hasLocalConsent(app, uid) && PhoneSharing.isPhoneGranted(app)) {
+            PhoneSharing.upload(app, uid)
+        }
+    }
+
     fun stopTelemetrySharingService() {
         app.startService(Intent(app, TelemetrySharingService::class.java).setAction(TelemetrySharingService.ACTION_STOP))
     }
