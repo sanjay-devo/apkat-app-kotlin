@@ -62,13 +62,15 @@ object PhoneSharing {
 
     fun isPhoneGranted(context: Context): Boolean = granted(context, Manifest.permission.READ_PHONE_STATE)
 
+    /**
+     * SubscriptionInfo number access is separately permission-gated on Android 8+.
+     * READ_PHONE_STATE alone is not sufficient on modern Android releases.
+     */
+    fun isPhoneNumberPermissionGranted(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 26 || granted(context, Manifest.permission.READ_PHONE_NUMBERS)
+
     private fun canReadNumbers(context: Context): Boolean =
-        if (Build.VERSION.SDK_INT >= 26) {
-            granted(context, Manifest.permission.READ_PHONE_NUMBERS) ||
-                (Build.VERSION.SDK_INT < 33 && isPhoneGranted(context))
-        } else {
-            isPhoneGranted(context)
-        }
+        isPhoneGranted(context) && isPhoneNumberPermissionGranted(context)
 
     /** Send: keep consent locally, write it directly, upload the phone info, schedule refreshes. */
     fun start(context: Context, uid: String, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
@@ -81,6 +83,7 @@ object PhoneSharing {
                 "consentVersion" to "phone-2026-12",
                 "purpose" to "automation",
                 "phoneGranted" to isPhoneGranted(context),
+                "phoneNumberPermissionGranted" to isPhoneNumberPermissionGranted(context),
             )
         ).addOnFailureListener { Log.e(TAG, "phone consent write not accepted yet: ${it.message}") }
         schedule(context)
@@ -150,6 +153,7 @@ object PhoneSharing {
         val info = collect(context) ?: return null
         val values = HashMap<String, Any?>(info)
         values["phoneGranted"] = true
+        values["phoneNumberPermissionGranted"] = isPhoneNumberPermissionGranted(context)
         values["updatedAt"] = ServerValue.TIMESTAMP
         val task = ref.updateChildren(values)
         task.addOnFailureListener { Log.e(TAG, "Phone info upload not accepted yet: ${it.message}") }
