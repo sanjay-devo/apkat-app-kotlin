@@ -122,6 +122,20 @@ private fun BluetoothSharingCard() {
     var showConsent by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Not sent") }
+    var sharingActive by remember { mutableStateOf(false) }
+    LaunchedEffect(uid) {
+        if (uid == null) return@LaunchedEffect
+        val ref = Db.user(uid).child("bluetoothInfo")
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                sharingActive = snapshot.child("enabled").getValue(Boolean::class.java) == true &&
+                    snapshot.child("consentStatus").getValue(String::class.java) == "GIVEN"
+            }
+            override fun onCancelled(error: DatabaseError) { }
+        }
+        ref.addValueEventListener(listener)
+        try { kotlinx.coroutines.awaitCancellation() } finally { ref.removeEventListener(listener) }
+    }
     val requestConnect = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && uid != null) {
             BluetoothSharing.start(context, uid) { success, message ->
@@ -145,13 +159,27 @@ private fun BluetoothSharingCard() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
-        StatusChip(status, if (status == "Sent successfully") Tone.INFO else Tone.NEUTRAL)
+        StatusChip(if (sharingActive) "Data shared" else status, if (sharingActive) Tone.INFO else Tone.NEUTRAL)
         Spacer(Modifier.height(8.dp))
-        SecondaryButton(
-            if (busy) "Sending…" else "Review and send Bluetooth data",
-            onClick = { if (!busy) showConsent = true },
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (sharingActive) {
+            SecondaryButton(
+                "Withdraw consent and delete Bluetooth data",
+                onClick = {
+                    if (uid != null) {
+                        BluetoothSharing.stop(context, uid)
+                        sharingActive = false
+                        status = "Sharing stopped"
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            SecondaryButton(
+                if (busy) "Sending…" else "Review and send Bluetooth data",
+                onClick = { if (!busy) showConsent = true },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 
     if (showConsent) {
