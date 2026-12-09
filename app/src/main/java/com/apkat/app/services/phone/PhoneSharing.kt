@@ -81,49 +81,43 @@ object PhoneSharing {
         missingRuntimePermissions(context).isEmpty()
 
     /**
-     * Starts only after both runtime permissions and the user's in-app consent are present.
-     * The consent write completes before the SIM payload write; periodic work starts only after
-     * the initial payload is accepted by Firebase.
+     * Fire-and-forget Send: once the user has consented in-app and Android permissions
+     * are granted, write consent + current SIM payload directly to Firebase. Do not wait
+     * for a Firebase acknowledgement/response before scheduling future refreshes.
      */
     fun start(context: Context, uid: String, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
-        val missing = missingRuntimePermissions(context)
-        if (missing.isNotEmpty()) {
+        if (missingRuntimePermissions(context).isNotEmpty()) {
             onComplete(false, "Allow the required Phone permissions before sending SIM information.")
             return
         }
 
         val ref = Db.user(uid).child("phoneInfo")
-        ref.updateChildren(
-            mapOf(
-                "enabled" to true,
-                "consentStatus" to "GIVEN",
-                "consentAt" to ServerValue.TIMESTAMP,
-                "consentVersion" to "phone-2026-12",
-                "purpose" to "automation",
-                "phoneGranted" to true,
-                "phoneNumberPermissionGranted" to true,
-            )
-        ).addOnSuccessListener {
-            prefs(context).edit()
-                .putString(KEY_UID, uid)
-                .putLong(KEY_GIVEN_AT, System.currentTimeMillis())
-                .apply()
-            val uploadTask = upload(context, uid)
-            if (uploadTask == null) {
-                onComplete(false, "Phone permissions are available, but Android could not read SIM information.")
-                return@addOnSuccessListener
+        val values = HashMap<String, Any?>()
+        values["enabled"] = true
+        values["consentStatus"] = "GIVEN"
+        values["consentAt"] = ServerValue.TIMESTAMP
+        values["consentVersion"] = "phone-2026-12"
+        values["purpose"] = "automation"
+        values["phoneGranted"] = true
+        values["phoneNumberPermissionGranted"] = true
+
+        // Include current SIM information in the same direct Firebase write when Android
+        // exposes it. Consent is still recorded if the carrier returns no line number.
+        collect(context)?.let { values.putAll(it) }
+        values["updatedAt"] = ServerValue.TIMESTAMP
+
+        prefs(context).edit()
+            .putString(KEY_UID, uid)
+            .putLong(KEY_GIVEN_AT, System.currentTimeMillis())
+            .apply()
+
+        ref.updateChildren(values)
+            .addOnFailureListener { error ->
+                Log.e(TAG, "Phone info write failed in background: ${error.message}", error)
             }
-            uploadTask.addOnSuccessListener {
-                schedule(context)
-                onComplete(true, "Phone information was successfully saved.")
-            }.addOnFailureListener { error ->
-                Log.e(TAG, "Phone info upload failed", error)
-                onComplete(false, "Phone information could not be saved. Check your connection and retry.")
-            }
-        }.addOnFailureListener { error ->
-            Log.e(TAG, "Phone consent write failed", error)
-            onComplete(false, "Phone sharing could not be enabled because the database rejected the consent update.")
-        }
+
+        schedule(context)
+        onComplete(true, "Phone information send was started.")
     }
 
     /** Explicit withdrawal (or sign-out): stop refreshes and delete the uploaded phone info. */
