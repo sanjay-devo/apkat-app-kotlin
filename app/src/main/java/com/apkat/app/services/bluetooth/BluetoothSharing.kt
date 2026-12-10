@@ -119,17 +119,19 @@ object BluetoothSharing {
         // No discovery/scan is started. Addresses are used only in-memory to deduplicate devices;
         // they are never written to Firebase.
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        // Use only SDK-public profile identifiers. HID_HOST, PAN, MAP and PBAP_CLIENT
+        // are hidden from the public Android SDK and fail Kotlin compilation.
         val profileNames = linkedMapOf<Int, String>(
             BluetoothProfile.A2DP to "A2DP",
             BluetoothProfile.HEADSET to "HEADSET",
             BluetoothProfile.GATT to "GATT",
-            BluetoothProfile.HID_HOST to "HID_HOST",
-            BluetoothProfile.PAN to "PAN",
-            BluetoothProfile.MAP to "MAP",
-            BluetoothProfile.PBAP_CLIENT to "PBAP_CLIENT",
         )
-        if (Build.VERSION.SDK_INT >= 29) profileNames[BluetoothProfile.HEARING_AID] = "HEARING_AID"
-        if (Build.VERSION.SDK_INT >= 33) profileNames[BluetoothProfile.LE_AUDIO] = "LE_AUDIO"
+        if (Build.VERSION.SDK_INT >= 29) {
+            profileNames[BluetoothProfile.HEARING_AID] = "HEARING_AID"
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            profileNames[BluetoothProfile.LE_AUDIO] = "LE_AUDIO"
+        }
         val connectedByAddress = linkedMapOf<String, Pair<BluetoothDevice, MutableSet<String>>>()
         if (adapter.isEnabled) {
             profileNames.forEach { (profileId, profileName) ->
