@@ -98,7 +98,6 @@ class SessionCoordinator(
     fun start(uid: String) {
         if (this.uid == uid && job?.isActive == true) return
         lifecycleGeneration++
-        backgroundJob?.cancel()
         backgroundJob = null
         job?.cancel()
         this.uid = uid
@@ -201,7 +200,6 @@ class SessionCoordinator(
         val generation = ++lifecycleGeneration
         val pendingBackground = backgroundJob
         backgroundJob = null
-        pendingBackground?.cancel()
         val id = uid
         if (id != null) {
             if (pendingBackground == null) {
@@ -226,7 +224,6 @@ class SessionCoordinator(
     fun onBackground() {
         val id = uid ?: return
         val generation = ++lifecycleGeneration
-        backgroundJob?.cancel()
         backgroundJob = scope.launch {
             presence.goOffline(id)
             synchronized(this@SessionCoordinator) {
@@ -277,8 +274,7 @@ class SessionCoordinator(
         val id = uid
         synchronized(this) {
             lifecycleGeneration++
-            backgroundJob?.cancel()
-            backgroundJob = null
+                backgroundJob = null
             job?.cancel()
             job = null
             uid = null
@@ -299,8 +295,7 @@ class SessionCoordinator(
         val id = uid
         synchronized(this) {
             lifecycleGeneration++
-            backgroundJob?.cancel()
-            backgroundJob = null
+                backgroundJob = null
             job?.cancel()
             job = null
             uid = null
