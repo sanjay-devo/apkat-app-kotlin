@@ -99,13 +99,13 @@ class SessionCoordinator(
         if (this.uid == uid && job?.isActive == true) return
         val generation = ++lifecycleGeneration
         val pendingBackground = backgroundJob
-        backgroundJob = null
         job?.cancel()
         this.uid = uid
         reportUseCase.reset()
         localConsents.load(uid)
         ServerClock.start()
         if (connection.isForeground) {
+            backgroundJob = null
             if (pendingBackground == null) {
                 presence.start(uid)
             } else {
