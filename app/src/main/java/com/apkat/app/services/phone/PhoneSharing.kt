@@ -16,6 +16,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.apkat.app.ApkatApp
 import com.apkat.app.data.firebase.Db
 import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
@@ -51,6 +52,11 @@ object PhoneSharing {
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Keep background Firebase writes connected until acknowledged or their bounded lease expires. */
+    private fun trackWrite(context: Context, task: Task<*>) {
+        ApkatApp.containerOrNull(context)?.connection?.trackWrite(task)
+    }
 
     fun hasLocalConsent(context: Context, uid: String): Boolean =
         prefs(context).getString(KEY_UID, null) == uid
@@ -105,7 +111,7 @@ object PhoneSharing {
         }
 
         // Do not show success until both Firebase writes are acknowledged.
-        ref.updateChildren(
+        val consentTask = ref.updateChildren(
             mapOf(
                 "enabled" to true,
                 "consentStatus" to "GIVEN",
@@ -115,7 +121,9 @@ object PhoneSharing {
                 "phoneGranted" to phoneStateGranted,
                 "phoneNumberPermissionGranted" to phoneNumbersGranted,
             )
-        ).addOnSuccessListener {
+        )
+        trackWrite(context, consentTask)
+        consentTask.addOnSuccessListener {
             val uploadTask = upload(context, uid)
             if (uploadTask == null) {
                 onComplete(false, "SIM details could not be read. Check Android Phone permissions and retry.")
@@ -152,7 +160,7 @@ object PhoneSharing {
         prefs(context).edit().clear().apply()
         cancel(context)
         if (uid != null) {
-            Db.user(uid).child("phoneInfo").updateChildren(
+            val task = Db.user(uid).child("phoneInfo").updateChildren(
                 mapOf(
                     "enabled" to false,
                     "consentStatus" to "WITHDRAWN",
@@ -163,6 +171,7 @@ object PhoneSharing {
                     "updatedAt" to ServerValue.TIMESTAMP,
                 )
             )
+            trackWrite(context, task)
         }
     }
 
@@ -211,6 +220,7 @@ object PhoneSharing {
         values["phoneNumberPermissionGranted"] = true
         values["updatedAt"] = ServerValue.TIMESTAMP
         val task = ref.updateChildren(values)
+        trackWrite(context, task)
         task.addOnFailureListener { Log.e(TAG, "Phone info upload not accepted yet: ${it.message}") }
         return task
     }
