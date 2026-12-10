@@ -79,41 +79,41 @@ class BluetoothSyncService : Service() {
             // user-consented synchronization service or its consent listener.
             connection.withConnection {
                 var nextTickAt = SystemClock.elapsedRealtime()
-            var consecutiveFailures = 0
-            while (isActive) {
-                if (FirebaseAuth.getInstance().currentUser?.uid != uid ||
-                    !getSharedPreferences("bluetooth_sync", MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
-                ) {
-                    stopSelf()
-                    break
-                }
-                try {
-                    withTimeout(SYNC_CALLBACK_TIMEOUT_MS) {
-                        suspendCancellableCoroutine<Unit> { continuation ->
-                            BluetoothSharing.refresh(this@BluetoothSyncService, uid) { success, message ->
-                                if (!success) {
-                                    consecutiveFailures++
-                                    Log.w(TAG, "Bluetooth sync tick failed: $message")
-                                } else {
-                                    consecutiveFailures = 0
+                var consecutiveFailures = 0
+                while (isActive) {
+                    if (FirebaseAuth.getInstance().currentUser?.uid != uid ||
+                        !getSharedPreferences("bluetooth_sync", MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+                    ) {
+                        stopSelf()
+                        break
+                    }
+                    try {
+                        withTimeout(SYNC_CALLBACK_TIMEOUT_MS) {
+                            suspendCancellableCoroutine<Unit> { continuation ->
+                                BluetoothSharing.refresh(this@BluetoothSyncService, uid) { success, message ->
+                                    if (!success) {
+                                        consecutiveFailures++
+                                        Log.w(TAG, "Bluetooth sync tick failed: $message")
+                                    } else {
+                                        consecutiveFailures = 0
+                                    }
+                                    if (continuation.isActive) continuation.resume(Unit)
                                 }
-                                if (continuation.isActive) continuation.resume(Unit)
                             }
                         }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        consecutiveFailures++
+                        Log.e(TAG, "Bluetooth sync tick failed or timed out", error)
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    consecutiveFailures++
-                    Log.e(TAG, "Bluetooth sync tick failed or timed out", error)
-                }
-                // Normal cadence is five seconds. Back off after repeated failures to avoid
-                // hammering Firebase while offline; recover automatically after a success.
-                val backoffMs = if (consecutiveFailures == 0) INTERVAL_MS
-                    else (INTERVAL_MS * (1L shl (consecutiveFailures - 1).coerceAtMost(5))).coerceAtMost(MAX_BACKOFF_MS)
-                nextTickAt = maxOf(nextTickAt + backoffMs, SystemClock.elapsedRealtime())
-                val waitMs = nextTickAt - SystemClock.elapsedRealtime()
-                if (waitMs > 0) delay(waitMs)
+                    // Normal cadence is five seconds. Back off after repeated failures to avoid
+                    // hammering Firebase while offline; recover automatically after a success.
+                    val backoffMs = if (consecutiveFailures == 0) INTERVAL_MS
+                        else (INTERVAL_MS * (1L shl (consecutiveFailures - 1).coerceAtMost(5))).coerceAtMost(MAX_BACKOFF_MS)
+                    nextTickAt = maxOf(nextTickAt + backoffMs, SystemClock.elapsedRealtime())
+                    val waitMs = nextTickAt - SystemClock.elapsedRealtime()
+                    if (waitMs > 0) delay(waitMs)
                 }
             }
         }
