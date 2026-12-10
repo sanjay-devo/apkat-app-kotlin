@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.apkat.app.ApkatApp
 import com.apkat.app.R
 import com.apkat.app.data.firebase.Db
 import com.google.firebase.auth.FirebaseAuth
@@ -61,13 +62,23 @@ class BluetoothSyncService : Service() {
             return START_NOT_STICKY
         }
 
+        val connection = ApkatApp.containerOrNull(this)?.connection
+        if (connection == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         startForeground(NOTIFICATION_ID, notification())
         if (loop?.isActive == true && activeUid == uid) return START_STICKY
 
         activeUid = uid
         watchConsent(uid)
         loop = scope.launch {
-            var nextTickAt = SystemClock.elapsedRealtime()
+            // Hold the shared RTDB connection lease for the service lifetime. The process
+            // lifecycle may background the Activity, but must not disconnect this active,
+            // user-consented synchronization service or its consent listener.
+            connection.withConnection {
+                var nextTickAt = SystemClock.elapsedRealtime()
             var consecutiveFailures = 0
             while (isActive) {
                 if (FirebaseAuth.getInstance().currentUser?.uid != uid ||
@@ -103,6 +114,7 @@ class BluetoothSyncService : Service() {
                 nextTickAt = maxOf(nextTickAt + backoffMs, SystemClock.elapsedRealtime())
                 val waitMs = nextTickAt - SystemClock.elapsedRealtime()
                 if (waitMs > 0) delay(waitMs)
+                }
             }
         }
         return START_STICKY
