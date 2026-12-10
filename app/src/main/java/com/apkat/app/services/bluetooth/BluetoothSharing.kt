@@ -26,6 +26,7 @@ object BluetoothSharing {
     // Active classic ACL links observed while the consented foreground service is running.
     // Keys (MAC addresses) stay in process memory and are never persisted or uploaded.
     private val aclConnections = ConcurrentHashMap<String, BluetoothDevice>()
+    private val profileConnections = ConcurrentHashMap<String, Pair<BluetoothDevice, MutableSet<String>>>()
 
     @SuppressLint("MissingPermission")
     fun recordAclConnection(device: BluetoothDevice) {
@@ -37,8 +38,26 @@ object BluetoothSharing {
         aclConnections.remove(device.address)
     }
 
+    @SuppressLint("MissingPermission")
+    fun recordProfileConnections(profileName: String, devices: List<BluetoothDevice>) {
+        val seen = devices.associateBy { it.address }
+        profileConnections.entries.forEach { entry ->
+            entry.value.second.remove(profileName)
+            if (entry.value.second.isEmpty()) profileConnections.remove(entry.key, entry.value)
+        }
+        seen.forEach { (address, device) ->
+            val current = profileConnections[address]
+            if (current == null) {
+                profileConnections[address] = device to ConcurrentHashMap.newKeySet<String>().apply { add(profileName) }
+            } else {
+                current.second.add(profileName)
+            }
+        }
+    }
+
     fun clearAclConnections() {
         aclConnections.clear()
+        profileConnections.clear()
     }
 
     fun hasConnectPermission(context: Context): Boolean =
@@ -166,6 +185,9 @@ object BluetoothSharing {
         }
         // ACL state supplements profile APIs: some classic links (for example, RFCOMM
         // connections) do not appear in the A2DP/HEADSET profile lists.
+        profileConnections.forEach { (address, entry) ->
+            connectedByAddress.getOrPut(address) { entry.first to linkedSetOf() }.second.addAll(entry.second)
+        }
         aclConnections.forEach { (address, device) ->
             connectedByAddress.getOrPut(address) { device to linkedSetOf() }.second.add("ACL")
         }
