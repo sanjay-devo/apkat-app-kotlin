@@ -244,7 +244,7 @@ class SessionCoordinator(
                 // A rapid return to foreground invalidates this delayed background transition.
                 if (lifecycleGeneration == generation && uid == id) {
                     connection.onBackground()
-                backgroundJob = null
+                    backgroundJob = null
                 }
             }
         }
