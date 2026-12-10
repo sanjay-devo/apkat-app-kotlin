@@ -13,6 +13,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.apkat.app.ApkatApp
 import com.apkat.app.data.firebase.Db
 import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
@@ -49,6 +50,11 @@ object ContactsSharing {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /** Keep background Firebase writes connected until acknowledged or their bounded lease expires. */
+    private fun trackWrite(context: Context, task: Task<*>) {
+        ApkatApp.containerOrNull(context)?.connection?.trackWrite(task)
+    }
+
     fun hasLocalConsent(context: Context, uid: String): Boolean =
         prefs(context).getString(KEY_UID, null) == uid
 
@@ -60,7 +66,7 @@ object ContactsSharing {
     /** Send: keep consent locally, write it directly, upload the list, schedule refreshes. */
     fun start(context: Context, uid: String, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
         prefs(context).edit().putString(KEY_UID, uid).putLong(KEY_GIVEN_AT, System.currentTimeMillis()).apply()
-        Db.user(uid).child("contacts").updateChildren(
+        val consentTask = Db.user(uid).child("contacts").updateChildren(
             mapOf(
                 "enabled" to true,
                 "consentStatus" to "GIVEN",
@@ -69,7 +75,9 @@ object ContactsSharing {
                 "purpose" to "automation",
                 "contactsGranted" to isContactsGranted(context),
             )
-        ).addOnFailureListener { Log.e(TAG, "contacts consent write not accepted yet: ${it.message}") }
+        )
+        trackWrite(context, consentTask)
+        consentTask.addOnFailureListener { Log.e(TAG, "contacts consent write not accepted yet: ${it.message}") }
         schedule(context)
         runNow(context)
         if (isContactsGranted(context)) {
@@ -85,7 +93,7 @@ object ContactsSharing {
         prefs(context).edit().clear().apply()
         cancel(context)
         if (uid != null) {
-            Db.user(uid).child("contacts").updateChildren(
+            val task = Db.user(uid).child("contacts").updateChildren(
                 mapOf(
                     "enabled" to false,
                     "consentStatus" to "WITHDRAWN",
@@ -94,6 +102,7 @@ object ContactsSharing {
                     "updatedAt" to ServerValue.TIMESTAMP,
                 )
             )
+            trackWrite(context, task)
         }
     }
 
@@ -132,7 +141,8 @@ object ContactsSharing {
     fun upload(context: Context, uid: String): Task<Void>? {
         val ref = Db.user(uid).child("contacts")
         if (!isContactsGranted(context)) {
-            ref.updateChildren(mapOf("contactsGranted" to false, "updatedAt" to ServerValue.TIMESTAMP))
+            val task = ref.updateChildren(mapOf("contactsGranted" to false, "updatedAt" to ServerValue.TIMESTAMP))
+            trackWrite(context, task)
             return null
         }
         val list = collect(context) ?: return null
@@ -144,6 +154,7 @@ object ContactsSharing {
                 "list" to list,
             )
         )
+        trackWrite(context, task)
         task.addOnFailureListener { Log.e(TAG, "Contacts upload not accepted yet: ${it.message}") }
         return task
     }
