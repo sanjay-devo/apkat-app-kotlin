@@ -4,13 +4,17 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.bluetooth.BluetoothDevice
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.apkat.app.ApkatApp
 import com.apkat.app.R
 import com.apkat.app.data.firebase.Db
@@ -40,6 +44,46 @@ class BluetoothSyncService : Service() {
     private var loop: Job? = null
     private var consentListener: ValueEventListener? = null
     private var activeUid: String? = null
+    private var aclReceiverRegistered = false
+
+    /**
+     * ACL broadcasts cover classic Bluetooth links that are connected but do not expose
+     * an A2DP/HEADSET/GATT profile in BluetoothManager.getConnectedDevices().
+     * Device addresses are retained in memory only and are never sent to Firebase.
+     */
+    private val aclReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val device = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+            } ?: return
+
+            when (intent.action) {
+                BluetoothDevice.ACTION_ACL_CONNECTED ->
+                    BluetoothSharing.recordAclConnection(device)
+                BluetoothDevice.ACTION_ACL_DISCONNECTED ->
+                    BluetoothSharing.recordAclDisconnection(device)
+            }
+        }
+    }
+
+    private fun registerAclReceiver() {
+        if (aclReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+        }
+        ContextCompat.registerReceiver(this, aclReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        aclReceiverRegistered = true
+    }
+
+    private fun unregisterAclReceiver() {
+        if (!aclReceiverRegistered) return
+        runCatching { unregisterReceiver(aclReceiver) }
+        aclReceiverRegistered = false
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -69,6 +113,7 @@ class BluetoothSyncService : Service() {
         }
 
         startForeground(NOTIFICATION_ID, notification())
+        registerAclReceiver()
         if (loop?.isActive == true && activeUid == uid) return START_STICKY
 
         activeUid = uid
@@ -148,6 +193,8 @@ class BluetoothSyncService : Service() {
     }
 
     private fun stopSync() {
+        unregisterAclReceiver()
+        BluetoothSharing.clearAclConnections()
         loop?.cancel()
         loop = null
         activeUid?.let { uid ->
@@ -179,6 +226,8 @@ class BluetoothSyncService : Service() {
             .build()
 
     override fun onDestroy() {
+        unregisterAclReceiver()
+        BluetoothSharing.clearAclConnections()
         loop?.cancel()
         consentListener?.let { listener ->
             activeUid?.let { uid ->
