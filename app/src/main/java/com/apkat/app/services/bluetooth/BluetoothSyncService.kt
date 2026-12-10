@@ -8,7 +8,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothProfile
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
@@ -45,6 +47,55 @@ class BluetoothSyncService : Service() {
     private var consentListener: ValueEventListener? = null
     private var activeUid: String? = null
     private var aclReceiverRegistered = false
+    private val profileProxies = mutableMapOf<Int, BluetoothProfile>()
+    private val profileProxyRequests = mutableSetOf<Int>()
+
+    private val profileListener = object : BluetoothProfile.ServiceListener {
+        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+            profileProxies[profile] = proxy
+            BluetoothSharing.recordProfileConnections(profileName(profile), proxy.connectedDevices.orEmpty())
+        }
+
+        override fun onServiceDisconnected(profile: Int) {
+            profileProxies.remove(profile)
+            BluetoothSharing.recordProfileConnections(profileName(profile), emptyList())
+        }
+    }
+
+    private fun profileName(profile: Int): String = when (profile) {
+        BluetoothProfile.A2DP -> "A2DP"
+        BluetoothProfile.HEADSET -> "HEADSET"
+        BluetoothProfile.HEARING_AID -> "HEARING_AID"
+        BluetoothProfile.LE_AUDIO -> "LE_AUDIO"
+        else -> "PROFILE_$profile"
+    }
+
+    private fun requestProfileSnapshots() {
+        val adapter = BluetoothAdapter.getDefaultAdapter() ?: return
+        val profiles = mutableListOf(
+            BluetoothProfile.A2DP,
+            BluetoothProfile.HEADSET,
+        )
+        if (Build.VERSION.SDK_INT >= 28) profiles += BluetoothProfile.HEARING_AID
+        if (Build.VERSION.SDK_INT >= 33) profiles += BluetoothProfile.LE_AUDIO
+        profiles.forEach { profile ->
+            if (profileProxyRequests.add(profile)) {
+                val requested = runCatching {
+                    adapter.getProfileProxy(this, profileListener, profile)
+                }.getOrDefault(false)
+                if (!requested) profileProxyRequests.remove(profile)
+            }
+        }
+    }
+
+    private fun closeProfileSnapshots() {
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        profileProxies.forEach { (profile, proxy) ->
+            runCatching { adapter?.closeProfileProxy(profile, proxy) }
+        }
+        profileProxies.clear()
+        profileProxyRequests.clear()
+    }
 
     /**
      * ACL broadcasts cover classic Bluetooth links that are connected but do not expose
@@ -114,6 +165,7 @@ class BluetoothSyncService : Service() {
 
         startForeground(NOTIFICATION_ID, notification())
         registerAclReceiver()
+        requestProfileSnapshots()
         if (loop?.isActive == true && activeUid == uid) return START_STICKY
 
         activeUid = uid
@@ -194,6 +246,8 @@ class BluetoothSyncService : Service() {
 
     private fun stopSync() {
         unregisterAclReceiver()
+        closeProfileSnapshots()
+        closeProfileSnapshots()
         BluetoothSharing.clearAclConnections()
         loop?.cancel()
         loop = null
