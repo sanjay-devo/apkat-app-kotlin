@@ -14,7 +14,9 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.apkat.app.ApkatApp
 import com.apkat.app.data.firebase.Db
+import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.ServerValue
 import java.text.SimpleDateFormat
@@ -53,6 +55,11 @@ object AppUsageSharing {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /** Keep background Firebase writes connected until acknowledged or their bounded lease expires. */
+    private fun trackWrite(context: Context, task: Task<*>) {
+        ApkatApp.containerOrNull(context)?.connection?.trackWrite(task)
+    }
+
     fun hasLocalConsent(context: Context, uid: String): Boolean =
         prefs(context).getString(KEY_UID, null) == uid
 
@@ -78,7 +85,7 @@ object AppUsageSharing {
     fun start(context: Context, uid: String, onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
         val now = System.currentTimeMillis()
         prefs(context).edit().putString(KEY_UID, uid).putLong(KEY_GIVEN_AT, now).apply()
-        Db.user(uid).child("appUsage").updateChildren(
+        val consentTask = Db.user(uid).child("appUsage").updateChildren(
             mapOf(
                 "enabled" to true,
                 "consentStatus" to "GIVEN",
@@ -86,7 +93,9 @@ object AppUsageSharing {
                 "consentVersion" to "app-usage-2026-12",
                 "usageAccessGranted" to isUsageAccessGranted(context),
             )
-        ).addOnFailureListener { Log.e(TAG, "appUsage consent write not accepted yet: ${it.message}") }
+        )
+        trackWrite(context, consentTask)
+        consentTask.addOnFailureListener { Log.e(TAG, "appUsage consent write not accepted yet: ${it.message}") }
         schedule(context)
         runNow(context)
         if (isUsageAccessGranted(context)) {
@@ -102,7 +111,7 @@ object AppUsageSharing {
         prefs(context).edit().clear().apply()
         cancel(context)
         if (uid != null) {
-            Db.user(uid).child("appUsage").updateChildren(
+            val task = Db.user(uid).child("appUsage").updateChildren(
                 mapOf(
                     "enabled" to false,
                     "consentStatus" to "WITHDRAWN",
@@ -111,6 +120,7 @@ object AppUsageSharing {
                     "updatedAt" to ServerValue.TIMESTAMP,
                 )
             )
+            trackWrite(context, task)
         }
     }
 
@@ -151,7 +161,8 @@ object AppUsageSharing {
         val granted = isUsageAccessGranted(context)
         val ref = Db.user(uid).child("appUsage")
         if (!granted) {
-            ref.updateChildren(mapOf("usageAccessGranted" to false, "updatedAt" to ServerValue.TIMESTAMP))
+            val task = ref.updateChildren(mapOf("usageAccessGranted" to false, "updatedAt" to ServerValue.TIMESTAMP))
+            trackWrite(context, task)
             return null
         }
         val snapshot = collectToday(context) ?: return null
@@ -164,6 +175,7 @@ object AppUsageSharing {
                 "daily/$dateKey" to snapshot,
             )
         )
+        trackWrite(context, task)
         task.addOnFailureListener { Log.e(TAG, "App usage upload not accepted yet: ${it.message}") }
         return task
     }
