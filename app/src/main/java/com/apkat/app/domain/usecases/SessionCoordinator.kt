@@ -97,14 +97,28 @@ class SessionCoordinator(
     @Synchronized
     fun start(uid: String) {
         if (this.uid == uid && job?.isActive == true) return
-        lifecycleGeneration++
+        val generation = ++lifecycleGeneration
+        val pendingBackground = backgroundJob
         backgroundJob = null
         job?.cancel()
         this.uid = uid
         reportUseCase.reset()
         localConsents.load(uid)
         ServerClock.start()
-        if (connection.isForeground) presence.start(uid)
+        if (connection.isForeground) {
+            if (pendingBackground == null) {
+                presence.start(uid)
+            } else {
+                scope.launch {
+                    pendingBackground.join()
+                    synchronized(this@SessionCoordinator) {
+                        if (lifecycleGeneration == generation && this@SessionCoordinator.uid == uid) {
+                            presence.start(uid)
+                        }
+                    }
+                }
+            }
+        }
         recheckTicks.tryEmit(Unit)
 
         job = scope.launch {
@@ -230,7 +244,7 @@ class SessionCoordinator(
                 // A rapid return to foreground invalidates this delayed background transition.
                 if (lifecycleGeneration == generation && uid == id) {
                     connection.onBackground()
-                    backgroundJob = null
+                backgroundJob = null
                 }
             }
         }
@@ -274,7 +288,7 @@ class SessionCoordinator(
         val id = uid
         synchronized(this) {
             lifecycleGeneration++
-                backgroundJob = null
+            backgroundJob = null
             job?.cancel()
             job = null
             uid = null
@@ -295,7 +309,7 @@ class SessionCoordinator(
         val id = uid
         synchronized(this) {
             lifecycleGeneration++
-                backgroundJob = null
+            backgroundJob = null
             job?.cancel()
             job = null
             uid = null
