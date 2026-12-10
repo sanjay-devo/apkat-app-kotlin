@@ -44,6 +44,6 @@ class ConnectionManagerTest {
         }
 
         assertTrue(manager.isForeground)
-        assertEquals(listOf("online", "online"), events)
+        assertEquals(listOf("offline", "online", "online"), events)
     }
 }
