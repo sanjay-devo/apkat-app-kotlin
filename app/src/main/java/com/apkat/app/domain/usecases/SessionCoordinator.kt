@@ -60,6 +60,10 @@ class SessionCoordinator(
 ) {
     private var job: Job? = null
 
+    /** Invalidates delayed lifecycle work when a newer foreground/background transition wins. */
+    private var lifecycleGeneration = 0L
+    private var backgroundJob: Job? = null
+
     @Volatile
     var uid: String? = null
         private set
@@ -93,6 +97,9 @@ class SessionCoordinator(
     @Synchronized
     fun start(uid: String) {
         if (this.uid == uid && job?.isActive == true) return
+        lifecycleGeneration++
+        backgroundJob?.cancel()
+        backgroundJob = null
         job?.cancel()
         this.uid = uid
         reportUseCase.reset()
@@ -189,16 +196,46 @@ class SessionCoordinator(
         recheckTicks.tryEmit(Unit)
     }
 
+    @Synchronized
     fun onForeground() {
-        uid?.let { presence.start(it) }
+        val generation = ++lifecycleGeneration
+        val pendingBackground = backgroundJob
+        backgroundJob = null
+        pendingBackground?.cancel()
+        val id = uid
+        if (id != null) {
+            if (pendingBackground == null) {
+                presence.start(id)
+            } else {
+                // Wait for the previous offline write to finish before registering presence again.
+                // Otherwise its late Firebase write could overwrite the new online state.
+                scope.launch {
+                    pendingBackground.join()
+                    synchronized(this@SessionCoordinator) {
+                        if (lifecycleGeneration == generation && uid == id) {
+                            presence.start(id)
+                        }
+                    }
+                }
+            }
+        }
         requestRecheck()
     }
 
+    @Synchronized
     fun onBackground() {
         val id = uid ?: return
-        scope.launch {
+        val generation = ++lifecycleGeneration
+        backgroundJob?.cancel()
+        backgroundJob = scope.launch {
             presence.goOffline(id)
-            connection.onBackground()
+            synchronized(this@SessionCoordinator) {
+                // A rapid return to foreground invalidates this delayed background transition.
+                if (lifecycleGeneration == generation && uid == id) {
+                    connection.onBackground()
+                    backgroundJob = null
+                }
+            }
         }
     }
 
@@ -239,6 +276,9 @@ class SessionCoordinator(
     suspend fun stop() {
         val id = uid
         synchronized(this) {
+            lifecycleGeneration++
+            backgroundJob?.cancel()
+            backgroundJob = null
             job?.cancel()
             job = null
             uid = null
@@ -258,6 +298,9 @@ class SessionCoordinator(
     suspend fun stopForDeletion() {
         val id = uid
         synchronized(this) {
+            lifecycleGeneration++
+            backgroundJob?.cancel()
+            backgroundJob = null
             job?.cancel()
             job = null
             uid = null
