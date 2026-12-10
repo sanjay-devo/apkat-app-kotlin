@@ -247,7 +247,6 @@ class BluetoothSyncService : Service() {
     private fun stopSync() {
         unregisterAclReceiver()
         closeProfileSnapshots()
-        closeProfileSnapshots()
         BluetoothSharing.clearAclConnections()
         loop?.cancel()
         loop = null
@@ -281,6 +280,7 @@ class BluetoothSyncService : Service() {
 
     override fun onDestroy() {
         unregisterAclReceiver()
+        closeProfileSnapshots()
         BluetoothSharing.clearAclConnections()
         loop?.cancel()
         consentListener?.let { listener ->
