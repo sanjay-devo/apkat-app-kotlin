@@ -13,6 +13,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.apkat.app.data.firebase.Db
 import com.google.firebase.database.ServerValue
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * User-consented Bluetooth sharing. Reads only paired-device metadata.
@@ -21,6 +22,24 @@ import com.google.firebase.database.ServerValue
 object BluetoothSharing {
     const val PERMISSION_ID = "bluetooth"
     private const val CONSENT_VERSION = "bluetooth-2026-12"
+
+    // Active classic ACL links observed while the consented foreground service is running.
+    // Keys (MAC addresses) stay in process memory and are never persisted or uploaded.
+    private val aclConnections = ConcurrentHashMap<String, BluetoothDevice>()
+
+    @SuppressLint("MissingPermission")
+    fun recordAclConnection(device: BluetoothDevice) {
+        aclConnections[device.address] = device
+    }
+
+    @SuppressLint("MissingPermission")
+    fun recordAclDisconnection(device: BluetoothDevice) {
+        aclConnections.remove(device.address)
+    }
+
+    fun clearAclConnections() {
+        aclConnections.clear()
+    }
 
     fun hasConnectPermission(context: Context): Boolean =
         Build.VERSION.SDK_INT < 31 || ContextCompat.checkSelfPermission(
@@ -145,6 +164,12 @@ object BluetoothSharing {
                 }
             }
         }
+        // ACL state supplements profile APIs: some classic links (for example, RFCOMM
+        // connections) do not appear in the A2DP/HEADSET profile lists.
+        aclConnections.forEach { (address, device) ->
+            connectedByAddress.getOrPut(address) { device to linkedSetOf() }.second.add("ACL")
+        }
+
         val records = linkedMapOf<String, Any>()
         val connectedRecords = linkedMapOf<String, Any>()
         paired.take(100).forEachIndexed { index, device ->
